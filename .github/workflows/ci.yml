@@ -11,13 +11,56 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: smart-assistant-${{ github.workflow }}-${{ github.ref }}-${{ github.event.action == 'closed' && github.run_id || 'ci' }}
+  group: hosted-first-${{ github.event_name }}-smart-assistant-${{ github.workflow }}-${{ github.ref }}-${{ github.event.action == 'closed' && github.run_id || 'ci' }}
   cancel-in-progress: false
 env:
   PYTHONDONTWRITEBYTECODE: '1'
 jobs:
-  mac-native:
+  mac-hosted:
     if: (github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && (github.event.action != 'closed' || (github.event_name == 'pull_request' && github.event.action == 'closed' && github.event.pull_request.merged == true && github.event.pull_request.base.ref == 'Release' && github.event.pull_request.head.ref == 'Development' && github.event.pull_request.head.repo.full_name == github.repository))
+    runs-on: macos-15
+    continue-on-error: true
+    outputs:
+      verified: ${{ steps.verified.outputs.ok }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          clean: true
+      - name: Prepare isolated job directory
+        run: |
+          export LIK_JOB_DIR="$RUNNER_TEMP/smart-ci-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-mac-native"
+          echo "LIK_JOB_DIR=$LIK_JOB_DIR" >> "$GITHUB_ENV"
+          python3 scripts/runner_cleanup.py prepare
+      - name: Run gateway tests
+        run: python3 -m unittest discover -s tests -v
+      - name: Compile and run standalone command tests
+        shell: bash
+        run: |
+          xcrun --sdk macosx clang -fobjc-arc -fblocks -Wall -Wextra -Iapp app/SAOffline.m tests/offline_smoke.m -framework Foundation -o "$LIK_JOB_DIR/offline-smoke"
+          "$LIK_JOB_DIR/offline-smoke"
+      - name: Compile and test kit native modules
+        shell: bash
+        run: |
+          cd vendor/Legacy-iOS-Kit
+          xcrun --sdk macosx clang -fobjc-arc -fblocks -Wall -Wextra -Iinclude src/LIKCore.m src/LIKNetwork.m src/LIKSecrets.m src/LIKDiscovery.m tests/native_smoke.m -framework Foundation -framework Security -o "$LIK_JOB_DIR/native-smoke"
+          "$LIK_JOB_DIR/native-smoke"
+      - name: Clean job files
+        if: always()
+        run: |
+          if test -f scripts/runner_cleanup.py; then
+            export LIK_JOB_DIR="$RUNNER_TEMP/smart-ci-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-mac-native"
+            python3 scripts/runner_cleanup.py finish
+          fi
+      - name: Mark hosted checks verified
+        id: verified
+        shell: bash
+        run: echo "ok=true" >> "$GITHUB_OUTPUT"
+
+  mac-native:
+    needs: [mac-hosted]
+    if: ${{ !cancelled() && needs.mac-hosted.result != 'skipped' && needs.mac-hosted.outputs.verified != 'true' && ((github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && (github.event.action != 'closed' || (github.event_name == 'pull_request' && github.event.action == 'closed' && github.event.pull_request.merged == true && github.event.pull_request.base.ref == 'Release' && github.event.pull_request.head.ref == 'Development' && github.event.pull_request.head.repo.full_name == github.repository))) }}
     runs-on: [self-hosted, macOS]
     timeout-minutes: 20
     steps:
@@ -50,8 +93,86 @@ jobs:
             export LIK_JOB_DIR="$RUNNER_TEMP/smart-ci-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$GITHUB_JOB"
             python3 scripts/runner_cleanup.py finish
           fi
-  armv7-smoke:
+
+  armv7-hosted:
     if: (github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && (github.event.action != 'closed' || (github.event_name == 'pull_request' && github.event.action == 'closed' && github.event.pull_request.merged == true && github.event.pull_request.base.ref == 'Release' && github.event.pull_request.head.ref == 'Development' && github.event.pull_request.head.repo.full_name == github.repository))
+    runs-on: ubuntu-22.04
+    continue-on-error: true
+    outputs:
+      verified: ${{ steps.verified.outputs.ok }}
+    timeout-minutes: 50
+    steps:
+      - name: Install prerequisites on disposable hosted runner
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential fakeroot rsync curl perl git xz-utils file dpkg-dev libxml2 libtinfo5
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          clean: true
+      - name: Prepare isolated job directory
+        run: |
+          export LIK_JOB_DIR="$RUNNER_TEMP/smart-ci-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-armv7-smoke"
+          echo "LIK_JOB_DIR=$LIK_JOB_DIR" >> "$GITHUB_ENV"
+          python3 scripts/runner_cleanup.py prepare
+      - name: Run gateway tests
+        run: python3 -m unittest discover -s tests -v
+      - name: Install isolated ARMv7 toolchain
+        run: bash vendor/Legacy-iOS-Kit/scripts/setup_linux.sh
+      - name: Build isolated package
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$LIK_JOB_DIR/source/vendor/Legacy-iOS-Kit"
+          git archive HEAD | tar -x -C "$LIK_JOB_DIR/source"
+          if [ "$GITHUB_REF" = refs/heads/Release ] && [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            sed -i -E "s/^(Version: .*)$/\1+r${GITHUB_RUN_NUMBER}/" "$LIK_JOB_DIR/source/control"
+          fi
+          make -C "$LIK_JOB_DIR/source" package FINALPACKAGE=1 THEOS_PACKAGE_FORMAT=deb THEOS_PACKAGE_COMPRESSION=gzip
+      - name: Verify package
+        run: python3 vendor/Legacy-iOS-Kit/scripts/verify_package.py "$LIK_JOB_DIR"/source/packages/*.deb --package uk.co.ryvor.smartassistant --app SmartAssistant
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SmartAssistant-iphoneos-arm
+          path: ${{ env.LIK_JOB_DIR }}/source/packages/*.deb
+          retention-days: 7
+          overwrite: true
+          if-no-files-found: error
+      - name: Build and verify optional offline packs
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          core=("$LIK_JOB_DIR"/source/packages/*.deb)
+          test "${#core[@]}" -eq 1
+          export SA_PACK_VERSION="$(dpkg-deb -f "${core[0]}" Version)"
+          bash offline/build-packs.sh "$LIK_JOB_DIR/offline-packages"
+          for deb in "$LIK_JOB_DIR"/offline-packages/*.deb; do
+            id="$(dpkg-deb -f "$deb" Package)"
+            mv "$deb" "$LIK_JOB_DIR/offline-packages/${id}_${SA_PACK_VERSION}_iphoneos-arm.deb"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SmartAssistant-offline-packs-iphoneos-arm
+          path: ${{ env.LIK_JOB_DIR }}/offline-packages/*.deb
+          retention-days: 7
+          overwrite: true
+          if-no-files-found: error
+      - name: Clean job files
+        if: always()
+        run: |
+          if test -f scripts/runner_cleanup.py; then
+            export LIK_JOB_DIR="$RUNNER_TEMP/smart-ci-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-armv7-smoke"
+            python3 scripts/runner_cleanup.py finish
+          fi
+      - name: Mark hosted checks verified
+        id: verified
+        shell: bash
+        run: echo "ok=true" >> "$GITHUB_OUTPUT"
+
+  armv7-smoke:
+    needs: [armv7-hosted]
+    if: ${{ !cancelled() && needs.armv7-hosted.result != 'skipped' && needs.armv7-hosted.outputs.verified != 'true' && ((github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && (github.event.action != 'closed' || (github.event_name == 'pull_request' && github.event.action == 'closed' && github.event.pull_request.merged == true && github.event.pull_request.base.ref == 'Release' && github.event.pull_request.head.ref == 'Development' && github.event.pull_request.head.repo.full_name == github.repository))) }}
     runs-on: [self-hosted, Linux]
     timeout-minutes: 50
     steps:
@@ -113,6 +234,7 @@ jobs:
             export LIK_JOB_DIR="$RUNNER_TEMP/smart-ci-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$GITHUB_JOB"
             python3 scripts/runner_cleanup.py finish
           fi
+
   weekly-disk-cleanup:
     if: github.event_name == 'schedule'
     strategy:
@@ -128,7 +250,7 @@ jobs:
       - run: python3 scripts/runner_cleanup.py sweep
   weekly-actions-cleanup:
     if: github.event_name == 'schedule'
-    runs-on: [self-hosted, Linux]
+    runs-on: ubuntu-22.04
     timeout-minutes: 10
     permissions:
       contents: read
@@ -142,9 +264,34 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/prune_runs.py
 
+  verified-build:
+    needs: [mac-hosted, mac-native, armv7-hosted, armv7-smoke]
+    if: ${{ !cancelled() && ((github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && (github.event.action != 'closed' || (github.event_name == 'pull_request' && github.event.action == 'closed' && github.event.pull_request.merged == true && github.event.pull_request.base.ref == 'Release' && github.event.pull_request.head.ref == 'Development' && github.event.pull_request.head.repo.full_name == github.repository))) }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 5
+    steps:
+      - name: Require a verified result for each platform
+        env:
+          MAC_HOSTED: ${{ needs.mac-hosted.outputs.verified }}
+          MAC_FALLBACK: ${{ needs.mac-native.result }}
+          ARM_HOSTED: ${{ needs.armv7-hosted.outputs.verified }}
+          ARM_FALLBACK: ${{ needs.armv7-smoke.result }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$MAC_HOSTED" != true && "$MAC_FALLBACK" != success ]]; then
+            echo "::error::Neither macOS build path passed."
+            exit 1
+          fi
+          if [[ "$ARM_HOSTED" != true && "$ARM_FALLBACK" != success ]]; then
+            echo "::error::Neither ARMv7 build path passed."
+            exit 1
+          fi
+          echo "Both platforms verified."
+
   publish-release:
     if: github.event_name == 'pull_request' && github.event.action == 'closed' && github.event.pull_request.merged == true && github.event.pull_request.base.ref == 'Release' && github.event.pull_request.head.ref == 'Development' && github.event.pull_request.head.repo.full_name == github.repository
-    needs: [mac-native, armv7-smoke]
+    needs: [verified-build]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
