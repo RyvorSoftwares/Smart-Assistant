@@ -30,6 +30,11 @@ jobs:
           python3 scripts/runner_cleanup.py prepare
       - name: Run gateway tests
         run: python3 -m unittest discover -s tests -v
+      - name: Compile and run standalone command tests
+        shell: bash
+        run: |
+          xcrun --sdk macosx clang -fobjc-arc -fblocks -Wall -Wextra -Iapp app/SAOffline.m tests/offline_smoke.m -framework Foundation -o "$LIK_JOB_DIR/offline-smoke"
+          "$LIK_JOB_DIR/offline-smoke"
       - name: Compile and test kit native modules
         shell: bash
         run: |
