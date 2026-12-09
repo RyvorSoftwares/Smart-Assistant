@@ -1,0 +1,232 @@
+name: Publish verified Smart Assistant release
+on:
+  pull_request:
+    branches: [Release]
+    types: [closed]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: smart-assistant-release-${{ github.run_id }}
+  cancel-in-progress: false
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+jobs:
+  authorize:
+    if: (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/Release') || (github.event_name == 'pull_request' && github.event.pull_request.merged == true && github.event.pull_request.base.ref == 'Release' && github.event.pull_request.head.ref == 'Development' && github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: ubuntu-22.04
+    steps:
+      - run: echo "Authorized Release build"
+  mac-hosted:
+    needs: [authorize]
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          clean: true
+      - name: Prepare isolated job directory
+        run: |
+          export LIK_JOB_DIR="$RUNNER_TEMP/smart-ci-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-mac-native"
+          echo "LIK_JOB_DIR=$LIK_JOB_DIR" >> "$GITHUB_ENV"
+          python3 scripts/runner_cleanup.py prepare
+      - name: Run gateway tests
+        run: python3 -m unittest discover -s tests -v
+      - name: Compile and run standalone command tests
+        shell: bash
+        run: |
+          xcrun --sdk macosx clang -fobjc-arc -fblocks -Wall -Wextra -Iapp app/SAOffline.m tests/offline_smoke.m -framework Foundation -o "$LIK_JOB_DIR/offline-smoke"
+          "$LIK_JOB_DIR/offline-smoke"
+      - name: Compile and test kit native modules
+        shell: bash
+        run: |
+          cd vendor/Legacy-iOS-Kit
+          xcrun --sdk macosx clang -fobjc-arc -fblocks -Wall -Wextra -Iinclude src/LIKCore.m src/LIKNetwork.m src/LIKSecrets.m src/LIKDiscovery.m tests/native_smoke.m -framework Foundation -framework Security -o "$LIK_JOB_DIR/native-smoke"
+          "$LIK_JOB_DIR/native-smoke"
+      - name: Clean job files
+        if: always()
+        run: |
+          if test -f scripts/runner_cleanup.py; then
+            export LIK_JOB_DIR="$RUNNER_TEMP/smart-ci-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-mac-native"
+            python3 scripts/runner_cleanup.py finish
+          fi
+  armv7-hosted:
+    needs: [authorize]
+    runs-on: ubuntu-22.04
+    outputs:
+      packs: ${{ steps.optional.outcome }}
+    timeout-minutes: 50
+    steps:
+      - name: Install prerequisites on disposable hosted runner
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential fakeroot rsync curl perl git xz-utils file dpkg-dev libxml2 libtinfo5
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          clean: true
+      - name: Prepare isolated job directory
+        run: |
+          export LIK_JOB_DIR="$RUNNER_TEMP/smart-ci-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-armv7-smoke"
+          echo "LIK_JOB_DIR=$LIK_JOB_DIR" >> "$GITHUB_ENV"
+          python3 scripts/runner_cleanup.py prepare
+      - name: Run gateway tests
+        run: python3 -m unittest discover -s tests -v
+      - name: Install isolated ARMv7 toolchain
+        run: bash vendor/Legacy-iOS-Kit/scripts/setup_linux.sh
+      - name: Build isolated package
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$LIK_JOB_DIR/source/vendor/Legacy-iOS-Kit"
+          git archive HEAD | tar -x -C "$LIK_JOB_DIR/source"
+          sed -i -E "s/^(Version: .*)$/\1+r${GITHUB_RUN_NUMBER}/" "$LIK_JOB_DIR/source/control"
+          make -C "$LIK_JOB_DIR/source" package FINALPACKAGE=1 THEOS_PACKAGE_FORMAT=deb THEOS_PACKAGE_COMPRESSION=gzip
+      - name: Verify package
+        run: python3 vendor/Legacy-iOS-Kit/scripts/verify_package.py "$LIK_JOB_DIR"/source/packages/*.deb --package uk.co.ryvor.smartassistant --app SmartAssistant
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SmartAssistant-iphoneos-arm
+          path: ${{ env.LIK_JOB_DIR }}/source/packages/*.deb
+          retention-days: 7
+          overwrite: true
+          if-no-files-found: error
+      - name: Build and verify optional offline packs (non-blocking for core release)
+        id: optional
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          core=("$LIK_JOB_DIR"/source/packages/*.deb)
+          test "${#core[@]}" -eq 1
+          export SA_PACK_VERSION="$(dpkg-deb -f "${core[0]}" Version)"
+          bash offline/build-packs.sh "$LIK_JOB_DIR/offline-packages"
+          for deb in "$LIK_JOB_DIR"/offline-packages/*.deb; do
+            id="$(dpkg-deb -f "$deb" Package)"
+            mv "$deb" "$LIK_JOB_DIR/offline-packages/${id}_${SA_PACK_VERSION}_iphoneos-arm.deb"
+          done
+      - uses: actions/upload-artifact@v4
+        if: steps.optional.outcome == 'success'
+        with:
+          name: SmartAssistant-offline-packs-iphoneos-arm
+          path: ${{ env.LIK_JOB_DIR }}/offline-packages/*.deb
+          retention-days: 7
+          overwrite: true
+          if-no-files-found: error
+      - name: Clean job files
+        if: always()
+        run: |
+          if test -f scripts/runner_cleanup.py; then
+            export LIK_JOB_DIR="$RUNNER_TEMP/smart-ci-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-armv7-smoke"
+            python3 scripts/runner_cleanup.py finish
+          fi
+  publish-release:
+    needs: [mac-hosted, armv7-hosted]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: SmartAssistant-iphoneos-arm
+          path: package
+      - uses: actions/download-artifact@v4
+        if: needs.armv7-hosted.outputs.packs == 'success'
+        with:
+          name: SmartAssistant-offline-packs-iphoneos-arm
+          path: package
+      - name: Create versioned GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(package/uk.co.ryvor.smartassistant_*.deb)
+          test "${#files[@]}" -eq 1
+          deb="${files[0]}"
+          test "$(dpkg-deb -f "$deb" Package)" = uk.co.ryvor.smartassistant
+          test "$(dpkg-deb -f "$deb" Architecture)" = iphoneos-arm
+          version="$(dpkg-deb -f "$deb" Version)"
+          for id in uk.co.ryvor.smartassistant.speech uk.co.ryvor.smartassistant.llm; do
+            packs=(package/"${id}"_*.deb)
+            if [ "${#packs[@]}" -eq 0 ]; then continue; fi
+            test "${#packs[@]}" -eq 1
+            test "$(dpkg-deb -f "${packs[0]}" Package)" = "$id"
+            test "$(dpkg-deb -f "${packs[0]}" Architecture)" = iphoneos-arm
+            test "$(dpkg-deb -f "${packs[0]}" Version)" = "$version"
+          done
+          tag="v$version"
+          echo "RELEASE_TAG=$tag" >> "$GITHUB_ENV"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)" = "$GITHUB_SHA"
+            rm -f package/*
+            gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir package --pattern '*.deb'
+          else
+            previous="$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName // empty')"
+            args=()
+            if [ -n "$previous" ]; then args+=(--notes-start-tag "$previous"); fi
+            notes="Core Smart Assistant: typed offline commands and native speech synthesis. Physical iPad testing is still required."
+            if [ "${{ needs.armv7-hosted.outputs.packs }}" != success ]; then
+              notes="$notes Optional PocketSphinx and experimental AI packs are not included because their build did not pass. The core app does not require them."
+            else
+              notes="$notes Optional speech and experimental runtime packs are included; assistant-trained LLM weights are not included."
+            fi
+            gh release create "$tag" package/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Smart Assistant $version" --notes "$notes" --generate-notes "${args[@]}"
+          fi
+      - name: Publish release assets to Zebra
+        env:
+          GH_TOKEN: ${{ secrets.ZEBRA_REPO_TOKEN }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=(package/uk.co.ryvor.smartassistant_*.deb)
+          test "${#files[@]}" -eq 1
+          deb="$(realpath "${files[0]}")"
+          test "$(dpkg-deb -f "$deb" Package)" = uk.co.ryvor.smartassistant
+          test "$(dpkg-deb -f "$deb" Architecture)" = iphoneos-arm
+          test "v$(dpkg-deb -f "$deb" Version)" = "$RELEASE_TAG"
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::ZEBRA_REPO_TOKEN missing; GitHub release exists, Zebra was not updated."
+            exit 1
+          fi
+          assets=("$deb")
+          for id in uk.co.ryvor.smartassistant.speech uk.co.ryvor.smartassistant.llm; do
+            packs=(package/"${id}"_*.deb)
+            if [ "${#packs[@]}" -eq 0 ]; then continue; fi
+            test "${#packs[@]}" -eq 1
+            test "$(dpkg-deb -f "${packs[0]}" Package)" = "$id"
+            test "$(dpkg-deb -f "${packs[0]}" Architecture)" = iphoneos-arm
+            test "v$(dpkg-deb -f "${packs[0]}" Version)" = "$RELEASE_TAG"
+            assets+=("$(realpath "${packs[0]}")")
+          done
+          gh auth setup-git
+          for attempt in 1 2 3 4 5; do
+            target="$RUNNER_TEMP/zebra-$attempt"
+            gh repo clone RyvorSoftwares/Zebra-Repo "$target" -- --depth 1 --branch main
+            for asset in "${assets[@]}"; do
+              name="$(basename "$asset")"
+              if [ -e "$target/debs/$name" ]; then
+                cmp "$asset" "$target/debs/$name" || { echo "::error::Package version already exists with different bytes"; exit 1; }
+              else
+                cp "$asset" "$target/debs/$name"
+              fi
+            done
+            (
+              cd "$target" || exit 1
+              python3 scripts/build.py || exit 1
+              git config user.name "Ryvor Release CI" || exit 1
+              git config user.email "41898282+github-actions[bot]@users.noreply.github.com" || exit 1
+              for asset in "${assets[@]}"; do git add "debs/$(basename "$asset")" || exit 1; done
+              if git diff --cached --quiet; then exit 0; fi
+              git commit -m "Publish Smart Assistant $RELEASE_TAG" || exit 1
+              git push origin HEAD:main
+            ) && exit 0
+            sleep "$((attempt * 3))"
+          done
+          echo "::error::Could not publish to Zebra after five attempts."
+          exit 1

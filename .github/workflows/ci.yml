@@ -17,7 +17,7 @@ env:
   PYTHONDONTWRITEBYTECODE: '1'
 jobs:
   mac-hosted:
-    if: (github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && (github.event.action != 'closed' || (github.event_name == 'pull_request' && github.event.action == 'closed' && github.event.pull_request.merged == true && github.event.pull_request.base.ref == 'Release' && github.event.pull_request.head.ref == 'Development' && github.event.pull_request.head.repo.full_name == github.repository))
+    if: (github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && (github.event.action != 'closed')
     runs-on: macos-15
     continue-on-error: true
     outputs:
@@ -60,7 +60,7 @@ jobs:
 
   mac-native:
     needs: [mac-hosted]
-    if: ${{ !cancelled() && needs.mac-hosted.result != 'skipped' && needs.mac-hosted.outputs.verified != 'true' && ((github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && (github.event.action != 'closed' || (github.event_name == 'pull_request' && github.event.action == 'closed' && github.event.pull_request.merged == true && github.event.pull_request.base.ref == 'Release' && github.event.pull_request.head.ref == 'Development' && github.event.pull_request.head.repo.full_name == github.repository))) }}
+    if: ${{ !cancelled() && needs.mac-hosted.result != 'skipped' && needs.mac-hosted.outputs.verified != 'true' && ((github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && (github.event.action != 'closed')) }}
     runs-on: [self-hosted, macOS]
     timeout-minutes: 20
     steps:
@@ -95,7 +95,7 @@ jobs:
           fi
 
   armv7-hosted:
-    if: (github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && (github.event.action != 'closed' || (github.event_name == 'pull_request' && github.event.action == 'closed' && github.event.pull_request.merged == true && github.event.pull_request.base.ref == 'Release' && github.event.pull_request.head.ref == 'Development' && github.event.pull_request.head.repo.full_name == github.repository))
+    if: (github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && (github.event.action != 'closed')
     runs-on: ubuntu-22.04
     continue-on-error: true
     outputs:
@@ -172,7 +172,7 @@ jobs:
 
   armv7-smoke:
     needs: [armv7-hosted]
-    if: ${{ !cancelled() && needs.armv7-hosted.result != 'skipped' && needs.armv7-hosted.outputs.verified != 'true' && ((github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && (github.event.action != 'closed' || (github.event_name == 'pull_request' && github.event.action == 'closed' && github.event.pull_request.merged == true && github.event.pull_request.base.ref == 'Release' && github.event.pull_request.head.ref == 'Development' && github.event.pull_request.head.repo.full_name == github.repository))) }}
+    if: ${{ !cancelled() && needs.armv7-hosted.result != 'skipped' && needs.armv7-hosted.outputs.verified != 'true' && ((github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && (github.event.action != 'closed')) }}
     runs-on: [self-hosted, Linux]
     timeout-minutes: 50
     steps:
@@ -266,7 +266,7 @@ jobs:
 
   verified-build:
     needs: [mac-hosted, mac-native, armv7-hosted, armv7-smoke]
-    if: ${{ !cancelled() && ((github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && (github.event.action != 'closed' || (github.event_name == 'pull_request' && github.event.action == 'closed' && github.event.pull_request.merged == true && github.event.pull_request.base.ref == 'Release' && github.event.pull_request.head.ref == 'Development' && github.event.pull_request.head.repo.full_name == github.repository))) }}
+    if: ${{ !cancelled() && ((github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && (github.event.action != 'closed')) }}
     runs-on: ubuntu-22.04
     timeout-minutes: 5
     steps:
@@ -289,103 +289,3 @@ jobs:
           fi
           echo "Both platforms verified."
 
-  publish-release:
-    if: github.event_name == 'pull_request' && github.event.action == 'closed' && github.event.pull_request.merged == true && github.event.pull_request.base.ref == 'Release' && github.event.pull_request.head.ref == 'Development' && github.event.pull_request.head.repo.full_name == github.repository
-    needs: [verified-build]
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: SmartAssistant-iphoneos-arm
-          path: package
-      - uses: actions/download-artifact@v4
-        with:
-          name: SmartAssistant-offline-packs-iphoneos-arm
-          path: package
-      - name: Create versioned GitHub release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          shopt -s nullglob
-          files=(package/uk.co.ryvor.smartassistant_*.deb)
-          test "${#files[@]}" -eq 1
-          deb="${files[0]}"
-          test "$(dpkg-deb -f "$deb" Package)" = uk.co.ryvor.smartassistant
-          test "$(dpkg-deb -f "$deb" Architecture)" = iphoneos-arm
-          version="$(dpkg-deb -f "$deb" Version)"
-          for id in uk.co.ryvor.smartassistant.speech uk.co.ryvor.smartassistant.llm; do
-            packs=(package/"${id}"_*.deb)
-            test "${#packs[@]}" -eq 1
-            test "$(dpkg-deb -f "${packs[0]}" Package)" = "$id"
-            test "$(dpkg-deb -f "${packs[0]}" Architecture)" = iphoneos-arm
-            test "$(dpkg-deb -f "${packs[0]}" Version)" = "$version"
-          done
-          tag="v$version"
-          echo "RELEASE_TAG=$tag" >> "$GITHUB_ENV"
-          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$tag" --jq .sha)" = "$GITHUB_SHA"
-            rm -f package/*
-            gh release download "$tag" --repo "$GITHUB_REPOSITORY" --dir package --pattern '*.deb'
-          else
-            previous="$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName // empty')"
-            args=()
-            if [ -n "$previous" ]; then args+=(--notes-start-tag "$previous"); fi
-            gh release create "$tag" package/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Smart Assistant $version" --generate-notes "${args[@]}"
-          fi
-      - name: Publish release assets to Zebra
-        env:
-          GH_TOKEN: ${{ secrets.ZEBRA_REPO_TOKEN }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          shopt -s nullglob
-          files=(package/uk.co.ryvor.smartassistant_*.deb)
-          test "${#files[@]}" -eq 1
-          deb="$(realpath "${files[0]}")"
-          test "$(dpkg-deb -f "$deb" Package)" = uk.co.ryvor.smartassistant
-          test "$(dpkg-deb -f "$deb" Architecture)" = iphoneos-arm
-          test "v$(dpkg-deb -f "$deb" Version)" = "$RELEASE_TAG"
-          if [ -z "$GH_TOKEN" ]; then
-            echo "::error::ZEBRA_REPO_TOKEN missing; GitHub release exists, Zebra was not updated."
-            exit 1
-          fi
-          assets=("$deb")
-          for id in uk.co.ryvor.smartassistant.speech uk.co.ryvor.smartassistant.llm; do
-            packs=(package/"${id}"_*.deb)
-            test "${#packs[@]}" -eq 1
-            test "$(dpkg-deb -f "${packs[0]}" Package)" = "$id"
-            test "$(dpkg-deb -f "${packs[0]}" Architecture)" = iphoneos-arm
-            test "v$(dpkg-deb -f "${packs[0]}" Version)" = "$RELEASE_TAG"
-            assets+=("$(realpath "${packs[0]}")")
-          done
-          gh auth setup-git
-          for attempt in 1 2 3 4 5; do
-            target="$RUNNER_TEMP/zebra-$attempt"
-            gh repo clone RyvorSoftwares/Zebra-Repo "$target" -- --depth 1 --branch main
-            for asset in "${assets[@]}"; do
-              name="$(basename "$asset")"
-              if [ -e "$target/debs/$name" ]; then
-                cmp "$asset" "$target/debs/$name" || { echo "::error::Package version already exists with different bytes"; exit 1; }
-              else
-                cp "$asset" "$target/debs/$name"
-              fi
-            done
-            (
-              cd "$target" || exit 1
-              python3 scripts/build.py || exit 1
-              git config user.name "Ryvor Release CI" || exit 1
-              git config user.email "41898282+github-actions[bot]@users.noreply.github.com" || exit 1
-              git add debs/ || exit 1
-              if git diff --cached --quiet; then exit 0; fi
-              git commit -m "Publish Smart Assistant $RELEASE_TAG" || exit 1
-              git push origin HEAD:main
-            ) && exit 0
-            sleep "$((attempt * 3))"
-          done
-          echo "::error::Could not publish to Zebra after five attempts."
-          exit 1
