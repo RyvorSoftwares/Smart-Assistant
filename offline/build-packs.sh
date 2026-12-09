@@ -20,7 +20,7 @@ flags=(-target armv7-apple-ios9.0 -isysroot "$sdk" -miphoneos-version-min=9.0 -m
 package() {
   local stage="$1" id="$2" title="$3"
   mkdir -p "$stage/DEBIAN"
-  printf 'Package: %s\nName: %s\nVersion: 0.1.0\nArchitecture: iphoneos-arm\nMaintainer: Ryvor Softwares\nSection: Applications\nDepends: uk.co.ryvor.smartassistant (>= 0.1.0), firmware (>= 9.0)\nDescription: Optional standalone Smart Assistant component.\n' "$id" "$title" > "$stage/DEBIAN/control"
+  printf 'Package: %s\nName: %s\nVersion: %s\nArchitecture: iphoneos-arm\nMaintainer: Ryvor Softwares\nSection: Applications\nDepends: uk.co.ryvor.smartassistant (>= 0.1.0), firmware (>= 9.0)\nDescription: Optional standalone Smart Assistant component.\n' "$id" "$title" "${SA_PACK_VERSION:-0.1.0}" > "$stage/DEBIAN/control"
   chmod -R a+rX "$stage"
   dpkg-deb --root-owner-group -Zgzip --build "$stage" "$out/$id.deb"
 }
