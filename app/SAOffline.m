@@ -7,6 +7,7 @@
 #import <signal.h>
 #import <unistd.h>
 #import <fcntl.h>
+#import <errno.h>
 
 static NSString *const TimerKey=@"smart.offline.timer";
 static NSString *const RemindersKey=@"smart.offline.reminders";

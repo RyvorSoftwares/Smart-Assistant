@@ -51,7 +51,7 @@ jobs:
   armv7-smoke:
     if: github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
     runs-on: [self-hosted, Linux]
-    timeout-minutes: 40
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
         with:
@@ -79,6 +79,15 @@ jobs:
         with:
           name: SmartAssistant-iphoneos-arm
           path: ${{ env.LIK_JOB_DIR }}/source/packages/*.deb
+          retention-days: 7
+          overwrite: true
+          if-no-files-found: error
+      - name: Build and verify optional offline packs
+        run: bash offline/build-packs.sh "$LIK_JOB_DIR/offline-packages"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SmartAssistant-offline-packs-iphoneos-arm
+          path: ${{ env.LIK_JOB_DIR }}/offline-packages/*.deb
           retention-days: 7
           overwrite: true
           if-no-files-found: error

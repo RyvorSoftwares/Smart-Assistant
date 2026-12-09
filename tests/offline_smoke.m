@@ -1,5 +1,6 @@
 #import <Foundation/Foundation.h>
 #import "SAOffline.h"
+#include <stdio.h>
 #define CHECK(x) do { if(!(x)){ NSLog(@"Failed at line %d",__LINE__);return 1;} }while(0)
 int main(void){@autoreleasepool {
     NSUserDefaults *d=[[NSUserDefaults alloc] initWithSuiteName:@"smart.offline.tests"];
