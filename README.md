@@ -1,6 +1,6 @@
 # Smart Assistant — Phase 1 (development preview)
 
-Native ARMv7/iOS 9 smart display for a rootful jailbroken iPad 2. Source-links Legacy iOS Kit at the pinned git submodule commit. No Apple developer membership, no external AI API or cloud fallback.
+Native ARMv7/iOS 9 smart display for a rootful jailbroken iPad 2. Source-links Legacy iOS Kit from a checked-in, pinned upstream source snapshot. No Apple developer membership, no external AI API or cloud fallback.
 
 ## What works in this source
 - Native UIKit clock, settings, typed chat, push-to-talk and Home Assistant dashboard.
@@ -42,11 +42,10 @@ Only exact supported commands can change allowlisted devices. Natural-language m
 
 ## Package and CI
 ```sh
-git submodule update --init --recursive
 make package FINALPACKAGE=1 THEOS_PACKAGE_FORMAT=deb THEOS_PACKAGE_COMPRESSION=gzip
 python3 vendor/Legacy-iOS-Kit/scripts/verify_package.py packages/*.deb --package uk.co.ryvor.smartassistant --app SmartAssistant
 ```
-The private kit submodule requires read access. For CI, configure repository/organization secret `LEGACY_KIT_READ_TOKEN` scoped read-only to both this repo and Legacy-iOS-Kit (or adapt checkout to an approved deploy key). Do not put the token in the repo. Mac runs host tests and the kit native smoke test; Linux/Cerberus builds and verifies the actual iOS package using the kit toolchain. Isolated build temp, cancellation of superseded runs and 7-day artifact retention keep the runner tidy. Tests use fakes and do not contact live HA, load LLMs or download voice models. Build artifact is for device trials only; not automatically published to Zebra.
+The kit is vendored from the private upstream repository at the exact commit in `vendor/Legacy-iOS-Kit/UPSTREAM_COMMIT`, so CI needs no cross-repository secret. Update the snapshot only through a reviewed PR: replace the selected include/src/scripts files, kit.mk, VERSION and native smoke test from a new upstream commit, update UPSTREAM_COMMIT, and re-run both runners. Do not modify kit code in this app; upstream fixes belong in Legacy-iOS-Kit. Mac runs host tests and the kit native smoke test; Linux/Cerberus builds and verifies the actual iOS package using the kit toolchain. Isolated build temp, cancellation of superseded runs and 7-day artifact retention keep the runner tidy. Tests use fakes and do not contact live HA, load LLMs or download voice models. Build artifact is for device trials only; not automatically published to Zebra.
 
 ## Acceptance before release
 1. Both self-hosted runner jobs pass.

@@ -21,8 +21,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          token: ${{ secrets.LEGACY_KIT_READ_TOKEN }}
-          submodules: recursive
           persist-credentials: false
           clean: true
       - name: Prepare isolated job directory
@@ -52,8 +50,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          token: ${{ secrets.LEGACY_KIT_READ_TOKEN }}
-          submodules: recursive
           persist-credentials: false
           clean: true
       - name: Prepare isolated job directory
@@ -71,7 +67,6 @@ jobs:
           set -euo pipefail
           mkdir -p "$LIK_JOB_DIR/source/vendor/Legacy-iOS-Kit"
           git archive HEAD | tar -x -C "$LIK_JOB_DIR/source"
-          git -C vendor/Legacy-iOS-Kit archive HEAD | tar -x -C "$LIK_JOB_DIR/source/vendor/Legacy-iOS-Kit"
           make -C "$LIK_JOB_DIR/source" package FINALPACKAGE=1 THEOS_PACKAGE_FORMAT=deb THEOS_PACKAGE_COMPRESSION=gzip
       - name: Verify package
         run: python3 vendor/Legacy-iOS-Kit/scripts/verify_package.py "$LIK_JOB_DIR"/source/packages/*.deb --package uk.co.ryvor.smartassistant --app SmartAssistant
@@ -100,8 +95,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          token: ${{ secrets.LEGACY_KIT_READ_TOKEN }}
-          submodules: recursive
           persist-credentials: false
       - run: python3 scripts/runner_cleanup.py sweep
   weekly-actions-cleanup:
@@ -114,8 +107,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          token: ${{ secrets.LEGACY_KIT_READ_TOKEN }}
-          submodules: recursive
           persist-credentials: false
       - name: Prune old completed runs
         env:
