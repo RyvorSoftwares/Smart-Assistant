@@ -37,7 +37,12 @@ cmake --build "$work/sphinx-build" --target pocketsphinx -j2
 speech="$work/speech/usr/libexec/smartassistant"
 mkdir -p "$speech"
 "$clang" "${flags[@]}" -I"$work/sphinx/include" -I"$work/sphinx-build/include" \
-  "$root/offline/stt.c" "$work/sphinx-build/libpocketsphinx.a" -lm -o "$speech/stt"
+  -c "$root/offline/stt.c" -o "$work/stt.o"
+# The legacy Darwin linker crashes reading LLVM's archive index. Link the
+# actual Mach-O objects rather than passing the static archive to ld64.
+mapfile -d '' objects < <(find "$work/sphinx-build/src/CMakeFiles/pocketsphinx.dir" -type f -name '*.obj' -print0 | sort -z)
+test "${#objects[@]}" -gt 50
+"$clang" "${flags[@]}" -v "$work/stt.o" "${objects[@]}" -lm -o "$speech/stt"
 "$ldid" -S "$speech/stt"
 cp -R "$work/sphinx/model/en-us" "$speech/"
 # Grammar search does not need a general language model. Retain only acoustic model and dictionary.
@@ -49,6 +54,17 @@ package "$work/speech" uk.co.ryvor.smartassistant.speech 'Smart Assistant Offlin
 git init -q "$work/llama"
 git -C "$work/llama" fetch -q --depth=1 https://github.com/karpathy/llama2.c.git 350e04fe35433e6d2941dce5a1f53308f87058eb
 git -C "$work/llama" checkout -q --detach FETCH_HEAD
+# clock_gettime is only available starting at iOS 10; upstream uses it
+# in a benchmark helper, not in inference. Use the legacy equivalent.
+python3 - "$work/llama/runq.c" <<'PY'
+import pathlib, sys
+p = pathlib.Path(sys.argv[1])
+s = p.read_text()
+old = "struct timespec time;\n    clock_gettime(CLOCK_REALTIME, &time);\n    return time.tv_sec * 1000 + time.tv_nsec / 1000000;"
+new = "struct timeval time;\n    gettimeofday(&time, NULL);\n    return (long)((uint64_t)time.tv_sec * 1000 + time.tv_usec / 1000);"
+assert s.count(old) == 1, "upstream timer changed"
+p.write_text("#include <sys/time.h>\n" + s.replace(old, new))
+PY
 llm="$work/llm/usr/libexec/smartassistant"
 mkdir -p "$llm"
 "$clang" "${flags[@]}" -I"$work/llama" "$root/offline/llm.c" -lm -o "$llm/llm"
