@@ -1,0 +1,4 @@
+#JSGF V1.0;
+grammar assistant;
+public <request> = hello | hi | thank you | help | what can you do | what time is it | what day is it | what is the date | (set | start) [a] timer for <number> (seconds | minutes | hours) | (cancel | stop) [the] timer | timer status | show notes | what is <number> (plus | minus | times | divided by) <number>;
+<number> = zero | one | two | three | four | five | six | seven | eight | nine | ten | eleven | twelve | fifteen | twenty | thirty | forty | fifty | sixty;
