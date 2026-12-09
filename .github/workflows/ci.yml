@@ -1,0 +1,114 @@
+name: Smart Assistant phase 1
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '43 4 * * 0'
+permissions:
+  contents: read
+concurrency:
+  group: smart-assistant-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  PYTHONDONTWRITEBYTECODE: '1'
+jobs:
+  mac-native:
+    if: github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: [self-hosted, macOS]
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          clean: true
+      - name: Prepare isolated job directory
+        run: |
+          export LIK_JOB_DIR="$RUNNER_TEMP/smart-ci-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$GITHUB_JOB"
+          echo "LIK_JOB_DIR=$LIK_JOB_DIR" >> "$GITHUB_ENV"
+          python3 scripts/runner_cleanup.py prepare
+      - name: Run gateway tests
+        run: python3 -m unittest discover -s tests -v
+      - name: Compile and test kit native modules
+        shell: bash
+        run: |
+          cd vendor/Legacy-iOS-Kit
+          xcrun --sdk macosx clang -fobjc-arc -fblocks -Wall -Wextra -Iinclude src/LIKCore.m src/LIKNetwork.m src/LIKSecrets.m src/LIKDiscovery.m tests/native_smoke.m -framework Foundation -framework Security -o "$LIK_JOB_DIR/native-smoke"
+          "$LIK_JOB_DIR/native-smoke"
+      - name: Clean job files
+        if: always()
+        run: |
+          if test -f scripts/runner_cleanup.py; then
+            export LIK_JOB_DIR="$RUNNER_TEMP/smart-ci-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$GITHUB_JOB"
+            python3 scripts/runner_cleanup.py finish
+          fi
+  armv7-smoke:
+    if: github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+    runs-on: [self-hosted, Linux]
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          clean: true
+      - name: Prepare isolated job directory
+        run: |
+          export LIK_JOB_DIR="$RUNNER_TEMP/smart-ci-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$GITHUB_JOB"
+          echo "LIK_JOB_DIR=$LIK_JOB_DIR" >> "$GITHUB_ENV"
+          python3 scripts/runner_cleanup.py prepare
+      - name: Run gateway tests
+        run: python3 -m unittest discover -s tests -v
+      - name: Install isolated ARMv7 toolchain
+        run: bash vendor/Legacy-iOS-Kit/scripts/setup_linux.sh
+      - name: Build isolated package
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$LIK_JOB_DIR/source/vendor/Legacy-iOS-Kit"
+          git archive HEAD | tar -x -C "$LIK_JOB_DIR/source"
+          make -C "$LIK_JOB_DIR/source" package FINALPACKAGE=1 THEOS_PACKAGE_FORMAT=deb THEOS_PACKAGE_COMPRESSION=gzip
+      - name: Verify package
+        run: python3 vendor/Legacy-iOS-Kit/scripts/verify_package.py "$LIK_JOB_DIR"/source/packages/*.deb --package uk.co.ryvor.smartassistant --app SmartAssistant
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SmartAssistant-iphoneos-arm
+          path: ${{ env.LIK_JOB_DIR }}/source/packages/*.deb
+          retention-days: 7
+          overwrite: true
+          if-no-files-found: error
+      - name: Clean job files
+        if: always()
+        run: |
+          if test -f scripts/runner_cleanup.py; then
+            export LIK_JOB_DIR="$RUNNER_TEMP/smart-ci-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$GITHUB_JOB"
+            python3 scripts/runner_cleanup.py finish
+          fi
+  weekly-disk-cleanup:
+    if: github.event_name == 'schedule'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macOS, Linux]
+    runs-on: [self-hosted, "${{ matrix.os }}"]
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 scripts/runner_cleanup.py sweep
+  weekly-actions-cleanup:
+    if: github.event_name == 'schedule'
+    runs-on: [self-hosted, Linux]
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Prune old completed runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/prune_runs.py
