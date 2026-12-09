@@ -32,6 +32,11 @@ jobs:
           python3 scripts/runner_cleanup.py prepare
       - name: Run gateway tests
         run: python3 -m unittest discover -s tests -v
+      - name: Compile and run standalone command tests
+        shell: bash
+        run: |
+          xcrun --sdk macosx clang -fobjc-arc -fblocks -Wall -Wextra -Iapp app/SAOffline.m tests/offline_smoke.m -framework Foundation -o "$LIK_JOB_DIR/offline-smoke"
+          "$LIK_JOB_DIR/offline-smoke"
       - name: Compile and test kit native modules
         shell: bash
         run: |
@@ -48,7 +53,7 @@ jobs:
   armv7-smoke:
     if: (github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && (github.event.action != 'closed' || (github.event_name == 'pull_request' && github.event.action == 'closed' && github.event.pull_request.merged == true && github.event.pull_request.base.ref == 'Release' && github.event.pull_request.head.ref == 'Development' && github.event.pull_request.head.repo.full_name == github.repository))
     runs-on: [self-hosted, Linux]
-    timeout-minutes: 40
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
         with:
@@ -79,6 +84,25 @@ jobs:
         with:
           name: SmartAssistant-iphoneos-arm
           path: ${{ env.LIK_JOB_DIR }}/source/packages/*.deb
+          retention-days: 7
+          overwrite: true
+          if-no-files-found: error
+      - name: Build and verify optional offline packs
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          core=("$LIK_JOB_DIR"/source/packages/*.deb)
+          test "${#core[@]}" -eq 1
+          export SA_PACK_VERSION="$(dpkg-deb -f "${core[0]}" Version)"
+          bash offline/build-packs.sh "$LIK_JOB_DIR/offline-packages"
+          for deb in "$LIK_JOB_DIR"/offline-packages/*.deb; do
+            id="$(dpkg-deb -f "$deb" Package)"
+            mv "$deb" "$LIK_JOB_DIR/offline-packages/${id}_${SA_PACK_VERSION}_iphoneos-arm.deb"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SmartAssistant-offline-packs-iphoneos-arm
+          path: ${{ env.LIK_JOB_DIR }}/offline-packages/*.deb
           retention-days: 7
           overwrite: true
           if-no-files-found: error
@@ -130,6 +154,10 @@ jobs:
         with:
           name: SmartAssistant-iphoneos-arm
           path: package
+      - uses: actions/download-artifact@v4
+        with:
+          name: SmartAssistant-offline-packs-iphoneos-arm
+          path: package
       - name: Create versioned GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -137,12 +165,19 @@ jobs:
         run: |
           set -euo pipefail
           shopt -s nullglob
-          files=(package/*.deb)
+          files=(package/uk.co.ryvor.smartassistant_*.deb)
           test "${#files[@]}" -eq 1
           deb="${files[0]}"
           test "$(dpkg-deb -f "$deb" Package)" = uk.co.ryvor.smartassistant
           test "$(dpkg-deb -f "$deb" Architecture)" = iphoneos-arm
           version="$(dpkg-deb -f "$deb" Version)"
+          for id in uk.co.ryvor.smartassistant.speech uk.co.ryvor.smartassistant.llm; do
+            packs=(package/"${id}"_*.deb)
+            test "${#packs[@]}" -eq 1
+            test "$(dpkg-deb -f "${packs[0]}" Package)" = "$id"
+            test "$(dpkg-deb -f "${packs[0]}" Architecture)" = iphoneos-arm
+            test "$(dpkg-deb -f "${packs[0]}" Version)" = "$version"
+          done
           tag="v$version"
           echo "RELEASE_TAG=$tag" >> "$GITHUB_ENV"
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
@@ -162,7 +197,7 @@ jobs:
         run: |
           set -euo pipefail
           shopt -s nullglob
-          files=(package/*.deb)
+          files=(package/uk.co.ryvor.smartassistant_*.deb)
           test "${#files[@]}" -eq 1
           deb="$(realpath "${files[0]}")"
           test "$(dpkg-deb -f "$deb" Package)" = uk.co.ryvor.smartassistant
@@ -172,22 +207,33 @@ jobs:
             echo "::error::ZEBRA_REPO_TOKEN missing; GitHub release exists, Zebra was not updated."
             exit 1
           fi
-          name="$(basename "$deb")"
+          assets=("$deb")
+          for id in uk.co.ryvor.smartassistant.speech uk.co.ryvor.smartassistant.llm; do
+            packs=(package/"${id}"_*.deb)
+            test "${#packs[@]}" -eq 1
+            test "$(dpkg-deb -f "${packs[0]}" Package)" = "$id"
+            test "$(dpkg-deb -f "${packs[0]}" Architecture)" = iphoneos-arm
+            test "v$(dpkg-deb -f "${packs[0]}" Version)" = "$RELEASE_TAG"
+            assets+=("$(realpath "${packs[0]}")")
+          done
           gh auth setup-git
           for attempt in 1 2 3 4 5; do
             target="$RUNNER_TEMP/zebra-$attempt"
             gh repo clone RyvorSoftwares/Zebra-Repo "$target" -- --depth 1 --branch main
-            if [ -e "$target/debs/$name" ]; then
-              cmp "$deb" "$target/debs/$name" || { echo "::error::Package version already exists with different bytes"; exit 1; }
-            else
-              cp "$deb" "$target/debs/$name"
-            fi
+            for asset in "${assets[@]}"; do
+              name="$(basename "$asset")"
+              if [ -e "$target/debs/$name" ]; then
+                cmp "$asset" "$target/debs/$name" || { echo "::error::Package version already exists with different bytes"; exit 1; }
+              else
+                cp "$asset" "$target/debs/$name"
+              fi
+            done
             (
               cd "$target" || exit 1
               python3 scripts/build.py || exit 1
               git config user.name "Ryvor Release CI" || exit 1
               git config user.email "41898282+github-actions[bot]@users.noreply.github.com" || exit 1
-              git add "debs/$name" || exit 1
+              git add debs/ || exit 1
               if git diff --cached --quiet; then exit 0; fi
               git commit -m "Publish Smart Assistant $RELEASE_TAG" || exit 1
               git push origin HEAD:main
