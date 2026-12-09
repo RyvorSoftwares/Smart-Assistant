@@ -2,12 +2,15 @@
 
 Native ARMv7/iOS 9 smart display for a rootful jailbroken iPad 2. Source-links Legacy iOS Kit from a checked-in, pinned upstream source snapshot. No Apple developer membership, no external AI API or cloud fallback.
 
+## Phase 1.1 — Offline fallback
+See [offline/README.md](offline/README.md) for automatic/standalone/server modes, on-device typed commands, optional PocketSphinx speech and an experimental int8 language runtime. No assistant-trained LLM weights are bundled.
+
 ## What works in this source
 - Native UIKit clock, settings, typed chat, push-to-talk and Home Assistant dashboard.
 - On-iPad AVSpeechSynthesizer (installed English voice required) and local clock response; optional higher-quality Piper speech on Cerberus.
 - On Cerberus: faster-whisper CPU int8 with local model files, local Ollama, configured Home Assistant state read and explicit light/switch on/off. The LLM cannot invoke device services.
 - Gateway job polling accommodates slow local inference. No recorded audio or chat history intentionally persisted; in-memory completed jobs may remain until the next request evicts them or the process exits.
-- Internet-independent after model/tool installation. The full assistant requires the local network and gateway; this is **not** standalone on-iPad LLM/STT**. No wake word or background recording yet.
+- Internet-independent after model/tool installation. Full-quality AI requires the gateway; offline fallback is described above. No wake word or background recording yet.
 
 ## Cerberus setup
 Use Python 3.10+ and a dedicated unprivileged account. From the repository:

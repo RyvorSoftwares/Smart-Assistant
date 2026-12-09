@@ -4,6 +4,7 @@
 #import "LIKCore.h"
 #import "LIKNetwork.h"
 #import "LIKSecrets.h"
+#import "SAOffline.h"
 
 static NSString * const BundleID = @"uk.co.ryvor.smartassistant";
 static UIColor *BG(void) { return [UIColor colorWithRed:0.07 green:0.09 blue:0.13 alpha:1]; }
@@ -27,6 +28,9 @@ static UIColor *Accent(void) { return [UIColor colorWithRed:0.27 green:0.62 blue
 @property (nonatomic,strong) UIStackView *devices;
 @property (nonatomic,strong) NSTimer *clockTimer;
 @property (nonatomic) BOOL busy;
+@property (nonatomic,strong) SAWorker *offlineWorker;
+@property (nonatomic,strong) dispatch_queue_t offlineQueue;
+@property (nonatomic,strong) UIButton *modeButton;
 @property (nonatomic) NSUInteger generation;
 @end
 
@@ -56,8 +60,10 @@ static UIColor *Accent(void) { return [UIColor colorWithRed:0.27 green:0.62 blue
     self.prefs = [[LIKPreferences alloc] initWithDefaults:[NSUserDefaults standardUserDefaults] namespace:@"assistant"];
     self.secrets = [[LIKKeychain alloc] initWithService:BundleID];
     self.synth = [AVSpeechSynthesizer new];
+    self.offlineQueue=dispatch_queue_create("uk.co.ryvor.smartassistant.offline", DISPATCH_QUEUE_SERIAL);
+    [[UIApplication sharedApplication] registerUserNotificationSettings:[UIUserNotificationSettings settingsForTypes:UIUserNotificationTypeAlert|UIUserNotificationTypeSound categories:nil]];
     self.clockLabel = [self label:@"" size:54];
-    self.statusLabel = [self label:@"Set up your local gateway to begin." size:17];
+    self.statusLabel = [self label:@"Ready — automatic offline fallback." size:17];
     self.statusLabel.textColor = Accent();
     self.transcriptLabel = [self label:@"" size:19];
     self.responseLabel = [self label:@"How can I help?" size:28];
@@ -71,7 +77,8 @@ static UIColor *Accent(void) { return [UIColor colorWithRed:0.27 green:0.62 blue
     [self.field setContentHuggingPriority:UILayoutPriorityDefaultLow forAxis:UILayoutConstraintAxisHorizontal];
     UIButton *settings = [self button:@"Settings" action:@selector(settings)];
     UIButton *refresh = [self button:@"Refresh home" action:@selector(refresh)];
-    UIStackView *header = [self stack:@[settings,refresh] vertical:NO]; header.distribution = UIStackViewDistributionFillEqually;
+    self.modeButton=[self button:[self modeTitle] action:@selector(modeSettings)];
+    UIStackView *header = [self stack:@[settings,refresh,self.modeButton] vertical:NO]; header.distribution = UIStackViewDistributionFillEqually;
     self.devices = [self stack:@[[self label:@"No devices loaded" size:19]] vertical:YES];
     UIStackView *root = [self stack:@[self.clockLabel,[self label:@"SMART ASSISTANT" size:20],header,self.statusLabel,self.transcriptLabel,self.responseLabel,self.mic,input,[self label:@"HOME" size:24],self.devices] vertical:YES];
     UIScrollView *scroll = [UIScrollView new]; scroll.translatesAutoresizingMaskIntoConstraints = NO;
@@ -90,14 +97,18 @@ static UIColor *Accent(void) { return [UIColor colorWithRed:0.27 green:0.62 blue
     ]];
     [self tick]; self.clockTimer = [NSTimer scheduledTimerWithTimeInterval:1 target:self selector:@selector(tick) userInfo:nil repeats:YES];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(background) name:UIApplicationDidEnterBackgroundNotification object:nil];
-    if ([self.prefs objectForKey:@"origin"]) [self refresh];
+    if ([self.prefs objectForKey:@"origin"] && ![[self mode] isEqual:@"standalone"]) [self refresh];
 }
 - (void)tick {
     static NSDateFormatter *formatter;
     if (!formatter) { formatter = [NSDateFormatter new]; formatter.timeStyle = NSDateFormatterShortStyle; formatter.dateStyle = NSDateFormatterMediumStyle; }
     self.clockLabel.text = [formatter stringFromDate:[NSDate date]];
+    if([SAOffline consumeExpiredTimer:[NSUserDefaults standardUserDefaults] now:[NSDate date]]) {
+        if([UIApplication sharedApplication].applicationState==UIApplicationStateActive){self.statusLabel.text=@"Local timer finished";self.responseLabel.text=@"Your timer is finished.";if(!self.busy&&!self.recorder)[self playReply:self.responseLabel.text audio:nil];}
+    }
 }
 - (void)background {
+    [self.offlineWorker cancel]; self.offlineWorker=nil;
     [self abortRecording]; [self.request cancel]; self.request = nil; self.generation++;
     self.busy = NO; [self.player stop]; [self.synth stopSpeakingAtBoundary:AVSpeechBoundaryImmediate];
     [[AVAudioSession sharedInstance] setActive:NO error:nil];
@@ -154,8 +165,16 @@ static UIColor *Accent(void) { return [UIColor colorWithRed:0.27 green:0.62 blue
 }
 - (void)submit:(NSDictionary *)body {
     if (self.busy || self.recorder) return;
+    NSString *kind=body[@"kind"];
+    BOOL allowOffline=![[self mode] isEqual:@"server"];
+    if(allowOffline && [kind isEqual:@"text"] && [self answerCommand:body[@"text"]]) return;
+    if([[self mode] isEqual:@"standalone"]) { [self offlineBody:body reason:@"Standalone mode"];return; }
     NSURLRequest *r=[self requestFor:@"/jobs" body:body];
-    if (!r) { self.statusLabel.text=@"Pair the local gateway in Settings first."; return; }
+    if (!r) {
+        if(allowOffline)[self offlineBody:body reason:@"No gateway paired"];
+        else self.statusLabel.text=@"Pair the local gateway in Settings first.";
+        return;
+    }
     [self.player stop]; [self.synth stopSpeakingAtBoundary:AVSpeechBoundaryImmediate];
     self.busy=YES; self.statusLabel.text=@"Contacting local assistant…";
     NSUInteger g=++self.generation;
@@ -164,7 +183,9 @@ static UIColor *Accent(void) { return [UIColor colorWithRed:0.27 green:0.62 blue
         if (g!=self.generation) return;
         NSString *key=[json isKindOfClass:[NSDictionary class]] ? json[@"job"] : nil;
         if (error || ![key isKindOfClass:[NSString class]] || key.length!=32 || [key rangeOfCharacterFromSet:[[NSCharacterSet characterSetWithCharactersInString:@"0123456789abcdef"] invertedSet]].location!=NSNotFound) {
-            [self finish:@"Gateway unavailable or pairing rejected. Local clock and speech still work."];return;
+            [self finish:@"Gateway unavailable or pairing rejected."];
+            if(allowOffline)[self offlineBody:body reason:@"Gateway unavailable"];
+            return;
         }
         self.statusLabel.text=@"Processing locally…";
         [self poll:key generation:g deadline:[NSDate dateWithTimeIntervalSinceNow:180]];
@@ -207,6 +228,90 @@ static UIColor *Accent(void) { return [UIColor colorWithRed:0.27 green:0.62 blue
     utterance.voice=[AVSpeechSynthesisVoice voiceWithLanguage:@"en-GB"];
     [self.synth speakUtterance:utterance];
 }
+- (NSString *)mode { NSString *m=[self.prefs objectForKey:@"mode"];return [@[@"automatic",@"standalone",@"server"] containsObject:m]?m:@"automatic"; }
+- (NSString *)modeTitle {return [[self mode] isEqual:@"standalone"]?@"Standalone":[[self mode] isEqual:@"server"]?@"Server only":@"Automatic";}
+- (void)modeSettings {
+    if(self.busy||self.recorder)return;
+    BOOL enabled=[[self.prefs objectForKey:@"experimentalLLM"] boolValue];
+    NSUInteger context=[[self.prefs objectForKey:@"localContext"] unsignedIntegerValue]==256?256:128;
+    NSString *message=[NSString stringWithFormat:@"Local speech pack: %@\nExperimental model: %@\nContext: %lu tokens\nEngines run sequentially and exit to release memory.",[SAWorker speechInstalled]?@"installed":@"not installed",[SAWorker modelInstalled]?@"installed":@"not installed",(unsigned long)context];
+    UIAlertController *a=[UIAlertController alertControllerWithTitle:@"Processing mode" message:message preferredStyle:UIAlertControllerStyleAlert];
+    for(NSString *mode in @[@"automatic",@"standalone",@"server"]){
+        [a addAction:[UIAlertAction actionWithTitle:[mode capitalizedString] style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){
+            [self.prefs setObject:mode forKey:@"mode"];[self.modeButton setTitle:[self modeTitle] forState:UIControlStateNormal];self.statusLabel.text=[self modeTitle];
+            if([mode isEqual:@"standalone"])[self showDevices:@[]];
+        }]];
+    }
+    [a addAction:[UIAlertAction actionWithTitle:enabled?@"Disable experimental AI":@"Enable experimental AI" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){[self.prefs setObject:@(!enabled) forKey:@"experimentalLLM"];}]];
+    [a addAction:[UIAlertAction actionWithTitle:context==128?@"Use 256-token context":@"Use 128-token context" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){[self.prefs setObject:@(context==128?256:128) forKey:@"localContext"];}]];
+    [a addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:a animated:YES completion:nil];
+}
+- (void)syncTimerNotification {
+    UIApplication *app=[UIApplication sharedApplication];
+    for(UILocalNotification *n in app.scheduledLocalNotifications){if([n.userInfo[@"smartTimer"] boolValue])[app cancelLocalNotification:n];}
+    NSDate *deadline=[SAOffline timerDeadline:[NSUserDefaults standardUserDefaults]];
+    if(deadline&&[deadline timeIntervalSinceNow]>0){
+        UILocalNotification *n=[UILocalNotification new];n.fireDate=deadline;n.alertBody=@"Your Smart Assistant timer is finished.";n.soundName=UILocalNotificationDefaultSoundName;n.userInfo=@{@"smartTimer":@YES};[app scheduleLocalNotification:n];
+    }
+}
+- (BOOL)answerCommand:(NSString *)text {
+    NSUserDefaults *defaults=[NSUserDefaults standardUserDefaults];
+    NSDate *before=[SAOffline timerDeadline:defaults];
+    NSString *reply=[SAOffline replyForText:text defaults:defaults now:[NSDate date]];
+    if(!reply)return NO;
+    NSDate *after=[SAOffline timerDeadline:defaults];
+    if(before!=after && ![before isEqual:after])[self syncTimerNotification];
+    [self finish:@"Answered on iPad"];self.transcriptLabel.text=text;self.responseLabel.text=reply;[self playReply:reply audio:nil];return YES;
+}
+- (void)offlineBody:(NSDictionary *)body reason:(NSString *)reason {
+    NSString *kind=body[@"kind"];
+    [self showDevices:@[]];
+    if([kind isEqual:@"control"]||[kind isEqual:@"dashboard"]){[self finish:@"Home Assistant unavailable — no action sent by offline fallback."];return;}
+    [self.player stop];[self.synth stopSpeakingAtBoundary:AVSpeechBoundaryImmediate];
+    self.busy=YES;self.statusLabel.text=[reason stringByAppendingString:@" — on-device processing"];
+    NSUInteger g=++self.generation;
+    SAWorker *worker=[SAWorker new];self.offlineWorker=worker;
+    if([kind isEqual:@"voice"]){
+        if(![SAWorker speechInstalled]){[self finish:@"Offline speech pack not installed. Type your request."];self.offlineWorker=nil;return;}
+        NSData *wav=[[NSData alloc] initWithBase64EncodedString:body[@"audio"] options:0];
+        dispatch_async(self.offlineQueue,^{@autoreleasepool{
+            NSString *text=[worker transcribe:wav];
+            dispatch_async(dispatch_get_main_queue(),^{
+                if(g!=self.generation)return;
+                if(!text.length){self.offlineWorker=nil;[self finish:@"Offline recognition failed. Try a supported command or type it."];return;}
+                // The grammar can mishear commands. Show the result for explicit user confirmation.
+                self.offlineWorker=nil;[self finish:@"Offline transcript — review and send"];self.transcriptLabel.text=text;self.field.text=text;
+            });
+        }});
+    } else [self offlineText:body[@"text"] generation:g worker:worker];
+}
+- (void)offlineText:(NSString *)text generation:(NSUInteger)g worker:(SAWorker *)worker {
+    if([self answerCommand:text]){self.offlineWorker=nil;return;}
+    NSString *s=text.lowercaseString;
+    if([s hasPrefix:@"turn "]||[s hasPrefix:@"status "]||[s containsString:@"home assistant"]){
+        self.offlineWorker=nil;[self finish:@"Home Assistant needs a connection. No device action performed."];self.responseLabel.text=@"I cannot control devices offline.";[self playReply:self.responseLabel.text audio:nil];return;
+    }
+    if(![[self.prefs objectForKey:@"experimentalLLM"] boolValue]||![SAWorker modelInstalled]){
+        self.offlineWorker=nil;[self finish:@"Standalone command mode"];self.responseLabel.text=@"I can handle local timers, notes, simple maths and the time. General AI needs a server or an installed experimental model.";[self playReply:self.responseLabel.text audio:nil];return;
+    }
+    NSUInteger context=[[self.prefs objectForKey:@"localContext"] unsignedIntegerValue];
+    self.statusLabel.text=@"Generating with experimental offline AI…";
+    dispatch_async(self.offlineQueue,^{@autoreleasepool{
+        NSString *reply=[worker generate:text context:context];
+        dispatch_async(dispatch_get_main_queue(),^{
+            if(g!=self.generation)return;
+            self.offlineWorker=nil;
+            [self finish:reply.length?@"Experimental on-device AI — unverified answer":@"Offline AI unavailable or timed out"];
+            self.responseLabel.text=reply.length?reply:@"The local model could not answer. Try a shorter question or a built-in command.";
+            [self playReply:self.responseLabel.text audio:nil];
+        });
+    }});
+}
+- (void)didReceiveMemoryWarning {
+    [super didReceiveMemoryWarning];
+    if(self.offlineWorker){[self.offlineWorker cancel];self.offlineWorker=nil;self.generation++;[self finish:@"Offline AI stopped due to low memory. Try a built-in command."];}
+}
 - (void)refresh { [self submit:@{@"kind":@"dashboard"}]; }
 - (void)showDevices:(NSArray *)devices {
     for(UIView *v in [self.devices.arrangedSubviews copy]) {[self.devices removeArrangedSubview:v];[v removeFromSuperview];}
@@ -234,16 +339,14 @@ static UIColor *Accent(void) { return [UIColor colorWithRed:0.27 green:0.62 blue
     NSString *text=[self.field.text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
     if(!text.length || text.length>1000) return;
     self.field.text=@""; [self.field resignFirstResponder]; self.transcriptLabel.text=text;
-    NSString *normalized=[text.lowercaseString stringByTrimmingCharactersInSet:[NSCharacterSet punctuationCharacterSet]];
-    if([normalized isEqual:@"what time is it"] || [normalized isEqual:@"what is the time"]) {
-        self.responseLabel.text=self.clockLabel.text; [self playReply:self.clockLabel.text audio:nil]; self.statusLabel.text=@"Answered on iPad"; return;
-    }
     [self submit:@{@"kind":@"text",@"text":text}];
 }
 - (void)micTapped {
     if(self.busy) return;
     if(self.recorder) { [self.recorder stop]; return; }
-    if(![self requestFor:@"/jobs" body:nil]) { self.statusLabel.text=@"Pair a local gateway before using voice."; return; }
+    BOOL hasGateway=[self requestFor:@"/jobs" body:nil]!=nil;
+    if([[self mode] isEqual:@"server"]&&!hasGateway){self.statusLabel.text=@"Pair a local gateway before using server voice.";return;}
+    if(([[self mode] isEqual:@"standalone"]||!hasGateway)&&![SAWorker speechInstalled]){self.statusLabel.text=@"Install the optional offline speech pack, or type your request.";return;}
     AVAudioSession *session=[AVAudioSession sharedInstance];
     [session requestRecordPermission:^(BOOL granted){dispatch_async(dispatch_get_main_queue(), ^{
         if(!granted) {self.statusLabel.text=@"Microphone permission denied.";return;}
