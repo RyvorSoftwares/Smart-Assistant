@@ -1,0 +1,2 @@
+faster-whisper>=1.1,<2
+# Optional server speech: install piper-tts separately (see README).

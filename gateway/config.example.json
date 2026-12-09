@@ -1,0 +1,14 @@
+{
+  "bind": "127.0.0.1",
+  "port": 8765,
+  "ollama_url": "http://127.0.0.1:11434",
+  "ollama_model": "qwen2.5:3b",
+  "ha_url": "http://127.0.0.1:8123",
+  "whisper_model": "/opt/smart-assistant/models/whisper-base.en",
+  "piper_model": "",
+  "piper_executable": "piper",
+  "entities": {
+    "living room lights": "light.living_room",
+    "room temperature": "sensor.living_room_temperature"
+  }
+}

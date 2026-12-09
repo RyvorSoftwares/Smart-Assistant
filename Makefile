@@ -1,0 +1,13 @@
+ARCHS = armv7
+TARGET = iphone:clang:9.3:9.0
+THEOS_PACKAGE_SCHEME =
+include $(THEOS)/makefiles/common.mk
+APPLICATION_NAME = SmartAssistant
+LIK_MODULES = Core Network Secrets UI
+include vendor/Legacy-iOS-Kit/kit.mk
+SmartAssistant_FILES = app/main.m $(LIK_FILES)
+SmartAssistant_FRAMEWORKS = UIKit AVFoundation $(LIK_FRAMEWORKS)
+SmartAssistant_CFLAGS = $(LIK_CFLAGS) -marm -fno-optimize-sibling-calls
+SmartAssistant_LDFLAGS = -lc++
+SmartAssistant_INSTALL_PATH = /Applications
+include $(THEOS_MAKE_PATH)/application.mk
