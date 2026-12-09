@@ -27,9 +27,9 @@ jobs:
           clean: true
       - name: Prepare isolated job directory
         run: |
-          export LIK_JOB_DIR="$RUNNER_TEMP/lik-ci-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$GITHUB_JOB"
+          export LIK_JOB_DIR="$RUNNER_TEMP/smart-ci-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$GITHUB_JOB"
           echo "LIK_JOB_DIR=$LIK_JOB_DIR" >> "$GITHUB_ENV"
-          python3 vendor/Legacy-iOS-Kit/scripts/runner_cleanup.py prepare
+          python3 scripts/runner_cleanup.py prepare
       - name: Run gateway tests
         run: python3 -m unittest discover -s tests -v
       - name: Compile and test kit native modules
@@ -41,9 +41,9 @@ jobs:
       - name: Clean job files
         if: always()
         run: |
-          if test -f vendor/Legacy-iOS-Kit/scripts/runner_cleanup.py; then
-            export LIK_JOB_DIR="$RUNNER_TEMP/lik-ci-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$GITHUB_JOB"
-            python3 vendor/Legacy-iOS-Kit/scripts/runner_cleanup.py finish
+          if test -f scripts/runner_cleanup.py; then
+            export LIK_JOB_DIR="$RUNNER_TEMP/smart-ci-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$GITHUB_JOB"
+            python3 scripts/runner_cleanup.py finish
           fi
   armv7-smoke:
     if: github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
@@ -58,9 +58,9 @@ jobs:
           clean: true
       - name: Prepare isolated job directory
         run: |
-          export LIK_JOB_DIR="$RUNNER_TEMP/lik-ci-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$GITHUB_JOB"
+          export LIK_JOB_DIR="$RUNNER_TEMP/smart-ci-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$GITHUB_JOB"
           echo "LIK_JOB_DIR=$LIK_JOB_DIR" >> "$GITHUB_ENV"
-          python3 vendor/Legacy-iOS-Kit/scripts/runner_cleanup.py prepare
+          python3 scripts/runner_cleanup.py prepare
       - name: Run gateway tests
         run: python3 -m unittest discover -s tests -v
       - name: Install isolated ARMv7 toolchain
@@ -85,9 +85,9 @@ jobs:
       - name: Clean job files
         if: always()
         run: |
-          if test -f vendor/Legacy-iOS-Kit/scripts/runner_cleanup.py; then
-            export LIK_JOB_DIR="$RUNNER_TEMP/lik-ci-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$GITHUB_JOB"
-            python3 vendor/Legacy-iOS-Kit/scripts/runner_cleanup.py finish
+          if test -f scripts/runner_cleanup.py; then
+            export LIK_JOB_DIR="$RUNNER_TEMP/smart-ci-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$GITHUB_JOB"
+            python3 scripts/runner_cleanup.py finish
           fi
   weekly-disk-cleanup:
     if: github.event_name == 'schedule'
@@ -103,7 +103,7 @@ jobs:
           token: ${{ secrets.LEGACY_KIT_READ_TOKEN }}
           submodules: recursive
           persist-credentials: false
-      - run: python3 vendor/Legacy-iOS-Kit/scripts/runner_cleanup.py sweep
+      - run: python3 scripts/runner_cleanup.py sweep
   weekly-actions-cleanup:
     if: github.event_name == 'schedule'
     runs-on: [self-hosted, Linux]
@@ -120,4 +120,4 @@ jobs:
       - name: Prune old completed runs
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 vendor/Legacy-iOS-Kit/scripts/prune_runs.py
+        run: python3 scripts/prune_runs.py

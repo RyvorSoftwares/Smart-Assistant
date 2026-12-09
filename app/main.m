@@ -1,5 +1,6 @@
 #import <UIKit/UIKit.h>
 #import <AVFoundation/AVFoundation.h>
+#import <QuartzCore/QuartzCore.h>
 #import "LIKCore.h"
 #import "LIKNetwork.h"
 #import "LIKSecrets.h"
@@ -25,7 +26,6 @@ static UIColor *Accent(void) { return [UIColor colorWithRed:0.27 green:0.62 blue
 @property (nonatomic,strong) UITextField *field;
 @property (nonatomic,strong) UIStackView *devices;
 @property (nonatomic,strong) NSTimer *clockTimer;
-@property (nonatomic,strong) NSTimer *recordTimer;
 @property (nonatomic) BOOL busy;
 @property (nonatomic) NSUInteger generation;
 @end
@@ -104,7 +104,6 @@ static UIColor *Accent(void) { return [UIColor colorWithRed:0.27 green:0.62 blue
     self.statusLabel.text = @"Ready — refresh to reconnect.";
 }
 - (void)abortRecording {
-    [self.recordTimer invalidate]; self.recordTimer = nil;
     self.recorder.delegate = nil; [self.recorder stop]; self.recorder = nil;
     if (self.recordingURL) [[NSFileManager defaultManager] removeItemAtURL:self.recordingURL error:nil];
     self.recordingURL = nil;
@@ -128,8 +127,8 @@ static UIColor *Accent(void) { return [UIColor colorWithRed:0.27 green:0.62 blue
             NSString *token=a.textFields[1].text;
             if (token.length && (token.length < 32 || [token rangeOfCharacterFromSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]].location != NSNotFound)) {self.statusLabel.text=@"Invalid pairing token.";return;}
             if (token.length && [self.secrets saveData:[token dataUsingEncoding:NSUTF8StringEncoding] forKey:@"gateway"] != errSecSuccess) {self.statusLabel.text=@"Could not save token securely.";return;}
-            if (!token.length && ![[self.prefs objectForKey:@"origin"] isEqual:value]) {self.statusLabel.text=@"Enter a pairing token when changing gateway.";return;}
             if ([value hasSuffix:@"/"]) value=[value substringToIndex:value.length-1];
+            if (!token.length && ![[self.prefs objectForKey:@"origin"] isEqual:value]) {self.statusLabel.text=@"Enter a pairing token when changing gateway.";return;}
             [self.prefs setObject:value forKey:@"origin"]; [self.prefs setObject:@(http) forKey:@"allowHTTP"];
             [self refresh];
         }]];
