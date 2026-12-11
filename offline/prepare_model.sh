@@ -24,5 +24,5 @@ cp "$work/llama/LICENSE" "$root/Resources/LLAMA2C-LICENSE.txt"
 cc -O2 -I"$root/app/generated" "$root/offline/llm.c" -lm -o "$work/llm-test"
 printf 'who are you' > "$work/input"
 "$work/llm-test" "$work/input" "$work/output" "$root/Resources/assistant.bin" "$root/Resources/tokenizer.bin" 128
-grep -Fq 'I am your small offline assistant.' "$work/output"
+test "$(sed -e 's/^ *//' -e 's/ *$//' "$work/output")" = 'I am your small offline assistant.'
 printf 'Native quantised inference smoke test passed.\n'

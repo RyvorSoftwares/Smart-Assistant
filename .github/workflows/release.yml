@@ -56,13 +56,13 @@ jobs:
     runs-on: ubuntu-22.04
     outputs:
       packs: ${{ steps.optional.outcome }}
-    timeout-minutes: 50
+    timeout-minutes: 60
     steps:
       - name: Install prerequisites on disposable hosted runner
         shell: bash
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential fakeroot rsync curl perl git xz-utils file dpkg-dev libxml2 libtinfo5
+          sudo apt-get install -y build-essential fakeroot rsync curl perl git xz-utils file dpkg-dev libxml2 libtinfo5 python3-venv
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -83,9 +83,13 @@ jobs:
           mkdir -p "$LIK_JOB_DIR/source/vendor/Legacy-iOS-Kit"
           git archive HEAD | tar -x -C "$LIK_JOB_DIR/source"
           sed -i -E "s/^(Version: .*)$/\1+r${GITHUB_RUN_NUMBER}/" "$LIK_JOB_DIR/source/control"
+          python3 "$LIK_JOB_DIR/source/scripts/resources.py"
+          bash "$LIK_JOB_DIR/source/offline/prepare_model.sh"
           make -C "$LIK_JOB_DIR/source" package FINALPACKAGE=1 THEOS_PACKAGE_FORMAT=deb THEOS_PACKAGE_COMPRESSION=gzip
       - name: Verify package
-        run: python3 vendor/Legacy-iOS-Kit/scripts/verify_package.py "$LIK_JOB_DIR"/source/packages/*.deb --package uk.co.ryvor.smartassistant --app SmartAssistant
+        run: |
+          python3 vendor/Legacy-iOS-Kit/scripts/verify_package.py "$LIK_JOB_DIR"/source/packages/*.deb --package uk.co.ryvor.smartassistant --app SmartAssistant
+          python3 scripts/verify_resources.py "$LIK_JOB_DIR"/source/packages/*.deb
       - uses: actions/upload-artifact@v4
         with:
           name: SmartAssistant-iphoneos-arm
@@ -169,11 +173,11 @@ jobs:
             previous="$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --exclude-pre-releases --limit 1 --json tagName --jq '.[0].tagName // empty')"
             args=()
             if [ -n "$previous" ]; then args+=(--notes-start-tag "$previous"); fi
-            notes="Core Smart Assistant: typed offline commands and native speech synthesis. Physical iPad testing is still required."
+            notes="Core Smart Assistant: iPad icon, typed offline commands, native speech synthesis and a bundled trained mini Transformer. Limited household Q&A training; not a general-purpose LLM. Physical iPad testing is still required."
             if [ "${{ needs.armv7-hosted.outputs.packs }}" != success ]; then
               notes="$notes Optional PocketSphinx and experimental AI packs are not included because their build did not pass. The core app does not require them."
             else
-              notes="$notes Optional speech and experimental runtime packs are included; assistant-trained LLM weights are not included."
+              notes="$notes Optional speech and external experimental runtime packs are included; the core includes its own small trained model."
             fi
             gh release create "$tag" package/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Smart Assistant $version" --notes "$notes" --generate-notes "${args[@]}"
           fi
