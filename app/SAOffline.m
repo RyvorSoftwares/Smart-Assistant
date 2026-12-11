@@ -8,6 +8,10 @@
 #import <unistd.h>
 #import <fcntl.h>
 #import <errno.h>
+#import <TargetConditionals.h>
+#if TARGET_OS_IPHONE
+extern int sa_llm_generate(const char *,const char *,const char *,const char *,int,int (*)(void *),void *);
+#endif
 
 static NSString *const TimerKey=@"smart.offline.timer";
 static NSString *const RemindersKey=@"smart.offline.reminders";
@@ -92,9 +96,16 @@ static double number(NSString *s) {
 @property (atomic) BOOL cancelled;
 @end
 @implementation SAWorker
+#if TARGET_OS_IPHONE
+static int saWorkerCancelled(void *opaque) { return [(__bridge SAWorker *)opaque cancelled] ? 1 : 0; }
+#endif
 + (BOOL)exists:(NSString *)name {return [[NSFileManager defaultManager] isExecutableFileAtPath:[Root stringByAppendingPathComponent:name]];}
 + (BOOL)speechInstalled {return [self exists:@"stt"]&&[[NSFileManager defaultManager] fileExistsAtPath:[Root stringByAppendingPathComponent:@"en-us/en-us"]];}
-+ (BOOL)modelInstalled {return [self exists:@"llm"]&&[[NSFileManager defaultManager] fileExistsAtPath:[Root stringByAppendingPathComponent:@"assistant.bin"]]&&[[NSFileManager defaultManager] fileExistsAtPath:[Root stringByAppendingPathComponent:@"tokenizer.bin"]];}
++ (BOOL)bundledModelInstalled {
+    NSBundle *b=[NSBundle mainBundle];
+    return [b pathForResource:@"assistant" ofType:@"bin"].length && [b pathForResource:@"tokenizer" ofType:@"bin"].length;
+}
++ (BOOL)modelInstalled {return [self bundledModelInstalled] || ([self exists:@"llm"]&&[[NSFileManager defaultManager] fileExistsAtPath:[Root stringByAppendingPathComponent:@"assistant.bin"]]&&[[NSFileManager defaultManager] fileExistsAtPath:[Root stringByAppendingPathComponent:@"tokenizer.bin"]]);}
 - (void)cancel {self.cancelled=YES;}
 // Only fixed package-owned executables are allowed. No shell, no network, no inherited secrets.
 - (NSString *)run:(NSString *)tool input:(NSData *)input args:(NSArray *)args limit:(NSTimeInterval)limit {
@@ -141,7 +152,28 @@ cleanup:
     return [self run:@"stt" input:wav args:@[[Root stringByAppendingPathComponent:@"en-us"],[Root stringByAppendingPathComponent:@"commands.jsgf"]] limit:45];
 }
 - (NSString *)generate:(NSString *)prompt context:(NSUInteger)context {
-    NSData *input=[prompt dataUsingEncoding:NSUTF8StringEncoding];
+    NSString *normalized=[[prompt lowercaseString] stringByTrimmingCharactersInSet:[NSCharacterSet characterSetWithCharactersInString:@" .!?\n\t"]];
+    NSData *input=[normalized dataUsingEncoding:NSUTF8StringEncoding];
+#if TARGET_OS_IPHONE
+    if([[self class] bundledModelInstalled]){
+        // The bundled model is deliberately tiny, so in-process inference
+        // avoids relying on jailbreak-specific child-process permissions.
+        if(self.cancelled||!input.length||input.length>80)return nil;
+        NSString *dir=[NSTemporaryDirectory() stringByAppendingPathComponent:[[NSUUID UUID] UUIDString]];
+        NSFileManager *fm=[NSFileManager defaultManager];
+        if(![fm createDirectoryAtPath:dir withIntermediateDirectories:NO attributes:@{NSFilePosixPermissions:@0700} error:NULL])return nil;
+        NSString *inPath=[dir stringByAppendingPathComponent:@"input"],*outPath=[dir stringByAppendingPathComponent:@"output"];
+        NSString *model=[[NSBundle mainBundle] pathForResource:@"assistant" ofType:@"bin"];
+        NSString *tokenizer=[[NSBundle mainBundle] pathForResource:@"tokenizer" ofType:@"bin"];
+        NSString *answer=nil;
+        if([input writeToFile:inPath options:NSDataWritingAtomic error:NULL]){
+            int rc=sa_llm_generate(inPath.fileSystemRepresentation,outPath.fileSystemRepresentation,model.fileSystemRepresentation,tokenizer.fileSystemRepresentation,128,saWorkerCancelled,(__bridge void *)self);
+            if(rc==0&&!self.cancelled)answer=[[[NSString alloc] initWithContentsOfFile:outPath encoding:NSUTF8StringEncoding error:NULL] stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+        }
+        [fm removeItemAtPath:dir error:NULL];
+        return answer.length?answer:nil;
+    }
+#endif
     if(!input.length||input.length>512||![[self class] modelInstalled])return nil;
     NSUInteger cap=context==256?256:128;
     return [self run:@"llm" input:input args:@[[Root stringByAppendingPathComponent:@"assistant.bin"],[Root stringByAppendingPathComponent:@"tokenizer.bin"],[NSString stringWithFormat:@"%lu",(unsigned long)cap]] limit:90];

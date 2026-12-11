@@ -12,4 +12,5 @@
 - (NSString *)generate:(NSString *)prompt context:(NSUInteger)context;
 + (BOOL)speechInstalled;
 + (BOOL)modelInstalled;
++ (BOOL)bundledModelInstalled;
 @end

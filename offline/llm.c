@@ -26,28 +26,27 @@ static int validate_tokenizer(const char *path,int vocab){
     }
     ok=ok&&fgetc(f)==EOF;fclose(f);return ok;
 }
-int main(int argc,char **argv){
-    if(argc!=6)return 2;
-    struct rlimit maxfile={8192,8192};setrlimit(RLIMIT_FSIZE,&maxfile);
-    int cap=atoi(argv[5]);if(cap!=128&&cap!=256)return 2;
+int sa_llm_generate(const char *input,const char *output,const char *model,const char *tokenizer,int cap,int (*cancelled)(void *),void *opaque){
+    if(cap!=128&&cap!=256)return 2;
     Config cfg;int group;
-    if(!validate_model(argv[3],&cfg,&group)||!validate_tokenizer(argv[4],cfg.vocab_size))return 3;
-    char question[513]={0};FILE *in=fopen(argv[1],"rb");if(!in)return 3;
+    if(!validate_model(model,&cfg,&group)||!validate_tokenizer(tokenizer,cfg.vocab_size))return 3;
+    char question[513]={0};FILE *in=fopen(input,"rb");if(!in)return 3;
     size_t n=fread(question,1,512,in);int extra=fgetc(in);fclose(in);
     if(!n||extra!=EOF||memchr(question,0,n))return 3;
     char prompt[600];snprintf(prompt,sizeof prompt,"Question: %s\nAnswer:",question);
     Transformer t={0};
-    read_checkpoint(argv[3],&t.config,&t.weights,&t.fd,&t.data,&t.file_size);
+    read_checkpoint((char *)model,&t.config,&t.weights,&t.fd,&t.data,&t.file_size);
     if(t.config.seq_len>cap)t.config.seq_len=cap;
     malloc_run_state(&t.state,&t.config);
-    Tokenizer tok={0};build_tokenizer(&tok,argv[4],t.config.vocab_size);
+    Tokenizer tok={0};build_tokenizer(&tok,(char *)tokenizer,t.config.vocab_size);
     int tokens[604],count=0;encode(&tok,prompt,1,0,tokens,&count);
     int rc=4;
     if(count>0&&count<t.config.seq_len-4){
-        FILE *out=fopen(argv[2],"wb");
+        FILE *out=fopen(output,"wb");
         if(out){
             int next=0,token=0,generated=0;size_t total=0;
-            for(int pos=0;pos<t.config.seq_len&&generated<48;pos++){
+            for(int pos=0;pos<t.config.seq_len&&generated<60;pos++){
+                if(cancelled&&cancelled(opaque))break;
                 token=pos<count?tokens[pos]:next;
                 if(token<0||token>=t.config.vocab_size)break;
                 float *logits=forward(&t,token,pos);
@@ -61,8 +60,16 @@ int main(int argc,char **argv){
                     total+=len;generated++;
                 }
             }
-            rc=total?0:4;if(fclose(out))rc=4;
+            rc=total&&!(cancelled&&cancelled(opaque))?0:4;if(fclose(out))rc=4;
         }
     }
     free_tokenizer(&tok);free_transformer(&t);return rc;
 }
+
+#ifndef SA_EMBEDDED
+int main(int argc,char **argv){
+    if(argc!=6)return 2;
+    struct rlimit maxfile={8192,8192};setrlimit(RLIMIT_FSIZE,&maxfile);
+    return sa_llm_generate(argv[1],argv[2],argv[3],argv[4],atoi(argv[5]),NULL,NULL);
+}
+#endif
