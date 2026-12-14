@@ -1,6 +1,6 @@
 Package: uk.co.ryvor.smartassistant
 Name: Smart Assistant
-Version: 0.1.0
+Version: 0.2.0
 Architecture: iphoneos-arm
 Description: Local-first smart home and voice dashboard for legacy iPad.
 Maintainer: Ryvor Softwares

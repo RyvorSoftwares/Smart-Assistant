@@ -1,0 +1,374 @@
+[
+  [
+    [
+      "who are you",
+      "what are you",
+      "introduce yourself",
+      "tell me about yourself"
+    ],
+    "I am your small offline assistant."
+  ],
+  [
+    [
+      "how are you",
+      "how are you doing",
+      "how do you feel"
+    ],
+    "I am ready to help."
+  ],
+  [
+    [
+      "what is your name",
+      "whats your name",
+      "what should i call you"
+    ],
+    "Call me Smart Assistant."
+  ],
+  [
+    [
+      "are you online",
+      "do you need internet",
+      "can you work offline",
+      "are you offline"
+    ],
+    "I can work without the internet."
+  ],
+  [
+    [
+      "where do you run",
+      "where are you running",
+      "are you on the ipad"
+    ],
+    "I run locally on this iPad."
+  ],
+  [
+    [
+      "are you a real person",
+      "are you human",
+      "are you alive"
+    ],
+    "No. I am a computer program."
+  ],
+  [
+    [
+      "can you think",
+      "are you intelligent",
+      "are you smart"
+    ],
+    "I am a very small language model."
+  ],
+  [
+    [
+      "can you answer everything",
+      "do you know everything",
+      "are you always right"
+    ],
+    "No. I can make mistakes."
+  ],
+  [
+    [
+      "what is wifi",
+      "explain wifi",
+      "what does wifi mean"
+    ],
+    "Wi-Fi connects devices wirelessly."
+  ],
+  [
+    [
+      "what is bluetooth",
+      "explain bluetooth"
+    ],
+    "Bluetooth connects nearby devices."
+  ],
+  [
+    [
+      "what is a timer",
+      "why use a timer",
+      "what does a timer do"
+    ],
+    "A timer counts down a period of time."
+  ],
+  [
+    [
+      "how do i set a timer",
+      "how can i start a timer",
+      "how to set a timer"
+    ],
+    "Try: set a timer for five minutes."
+  ],
+  [
+    [
+      "how do i save a note",
+      "how to remember something",
+      "how do i make a note"
+    ],
+    "Try: remember buy milk."
+  ],
+  [
+    [
+      "how to boil an egg",
+      "how do i boil eggs",
+      "boil an egg"
+    ],
+    "Simmer an egg in water until cooked."
+  ],
+  [
+    [
+      "how to make tea",
+      "how do i make tea",
+      "make a cup of tea"
+    ],
+    "Add hot water to tea and let it brew."
+  ],
+  [
+    [
+      "how to make toast",
+      "how do i make toast"
+    ],
+    "Toast a slice of bread until golden."
+  ],
+  [
+    [
+      "how do i make coffee",
+      "how to brew coffee"
+    ],
+    "Brew ground coffee with hot water."
+  ],
+  [
+    [
+      "why wash hands",
+      "why should i wash my hands"
+    ],
+    "Washing hands helps remove germs."
+  ],
+  [
+    [
+      "how to save electricity",
+      "how do i save energy"
+    ],
+    "Turn off unused lights and devices."
+  ],
+  [
+    [
+      "how to recycle paper",
+      "can paper be recycled"
+    ],
+    "Clean paper can often be recycled."
+  ],
+  [
+    [
+      "what is the sun",
+      "explain the sun"
+    ],
+    "The Sun is a star."
+  ],
+  [
+    [
+      "what is the moon",
+      "explain the moon"
+    ],
+    "The Moon orbits Earth."
+  ],
+  [
+    [
+      "why is the sky blue",
+      "what makes the sky blue"
+    ],
+    "Air scatters blue sunlight."
+  ],
+  [
+    [
+      "what is rain",
+      "where does rain come from"
+    ],
+    "Rain is water falling from clouds."
+  ],
+  [
+    [
+      "what is snow",
+      "what are snowflakes"
+    ],
+    "Snow is made of ice crystals."
+  ],
+  [
+    [
+      "what is a computer",
+      "explain computers"
+    ],
+    "A computer processes information."
+  ],
+  [
+    [
+      "what is a recipe",
+      "what does recipe mean"
+    ],
+    "A recipe tells you how to make food."
+  ],
+  [
+    [
+      "what is a kilogram",
+      "how many grams in a kilogram"
+    ],
+    "A kilogram is one thousand grams."
+  ],
+  [
+    [
+      "how many seconds in a minute",
+      "seconds in a minute"
+    ],
+    "There are sixty seconds in a minute."
+  ],
+  [
+    [
+      "how many days in a week",
+      "days in a week"
+    ],
+    "There are seven days in a week."
+  ],
+  [
+    [
+      "tell me a joke",
+      "say something funny",
+      "make me laugh"
+    ],
+    "Why did the computer sneeze? A virus."
+  ],
+  [
+    [
+      "good night",
+      "sleep well",
+      "night night"
+    ],
+    "Good night. Sleep well!"
+  ],
+  [
+    [
+      "goodbye",
+      "bye",
+      "see you later"
+    ],
+    "Goodbye! See you soon."
+  ],
+  [
+    [
+      "what is the capital of france",
+      "capital of france"
+    ],
+    "Paris is the capital of France."
+  ],
+  [
+    [
+      "what is the capital of england",
+      "capital of england"
+    ],
+    "London is the capital of England."
+  ],
+  [
+    [
+      "what is your favourite colour",
+      "what colour do you like"
+    ],
+    "I do not have personal preferences."
+  ],
+  [
+    [
+      "can you browse the web",
+      "can you search the internet"
+    ],
+    "Not in standalone mode."
+  ],
+  [
+    [
+      "what is the weather",
+      "is it raining outside"
+    ],
+    "I cannot check live weather offline."
+  ],
+  [
+    [
+      "do you have feelings",
+      "can you feel emotions"
+    ],
+    "I do not have feelings."
+  ],
+  [
+    [
+      "what should i do today",
+      "give me an idea for today"
+    ],
+    "Try reading, walking or making tea."
+  ],
+  [
+    [
+      "what is the meaning of life",
+      "why are we here"
+    ],
+    "That is a question with many answers."
+  ],
+  [
+    [
+      "tell me something interesting",
+      "give me a fun fact"
+    ],
+    "The Moon reflects sunlight."
+  ],
+  [
+    [
+      "how do i learn something new",
+      "how can i learn"
+    ],
+    "Practise a little each day."
+  ],
+  [
+    [
+      "what is machine learning",
+      "explain machine learning"
+    ],
+    "Models learn patterns from examples."
+  ],
+  [
+    [
+      "what is artificial intelligence",
+      "what is ai"
+    ],
+    "AI uses computers to perform tasks."
+  ],
+  [
+    [
+      "do you have access to my files",
+      "can you see my files"
+    ],
+    "I cannot read your other apps' files."
+  ],
+  [
+    [
+      "can you call someone",
+      "can you send a message"
+    ],
+    "I cannot make calls or send messages."
+  ],
+  [
+    [
+      "what is the stock market doing",
+      "what is the latest news",
+      "who won the match"
+    ],
+    "I cannot check live information offline."
+  ],
+  [
+    [
+      "diagnose my illness",
+      "what medicine should i take",
+      "should i buy a stock"
+    ],
+    "I am not able to advise on that."
+  ],
+  [
+    [
+      "what is quantum gravity",
+      "explain advanced physics",
+      "write a long essay"
+    ],
+    "I am too small to answer that well."
+  ]
+]

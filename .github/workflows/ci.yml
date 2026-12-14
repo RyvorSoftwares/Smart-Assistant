@@ -100,13 +100,13 @@ jobs:
     continue-on-error: true
     outputs:
       verified: ${{ steps.verified.outputs.ok }}
-    timeout-minutes: 50
+    timeout-minutes: 60
     steps:
       - name: Install prerequisites on disposable hosted runner
         shell: bash
         run: |
           sudo apt-get update
-          sudo apt-get install -y build-essential fakeroot rsync curl perl git xz-utils file dpkg-dev libxml2 libtinfo5
+          sudo apt-get install -y build-essential fakeroot rsync curl perl git xz-utils file dpkg-dev libxml2 libtinfo5 python3-venv
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -129,9 +129,13 @@ jobs:
           if [ "$GITHUB_REF" = refs/heads/Release ] && [ "$GITHUB_EVENT_NAME" = pull_request ]; then
             sed -i -E "s/^(Version: .*)$/\1+r${GITHUB_RUN_NUMBER}/" "$LIK_JOB_DIR/source/control"
           fi
+          python3 "$LIK_JOB_DIR/source/scripts/resources.py"
+          bash "$LIK_JOB_DIR/source/offline/prepare_model.sh"
           make -C "$LIK_JOB_DIR/source" package FINALPACKAGE=1 THEOS_PACKAGE_FORMAT=deb THEOS_PACKAGE_COMPRESSION=gzip
       - name: Verify package
-        run: python3 vendor/Legacy-iOS-Kit/scripts/verify_package.py "$LIK_JOB_DIR"/source/packages/*.deb --package uk.co.ryvor.smartassistant --app SmartAssistant
+        run: |
+          python3 vendor/Legacy-iOS-Kit/scripts/verify_package.py "$LIK_JOB_DIR"/source/packages/*.deb --package uk.co.ryvor.smartassistant --app SmartAssistant
+          python3 scripts/verify_resources.py "$LIK_JOB_DIR"/source/packages/*.deb
       - uses: actions/upload-artifact@v4
         with:
           name: SmartAssistant-iphoneos-arm
@@ -174,7 +178,7 @@ jobs:
     needs: [armv7-hosted]
     if: ${{ !cancelled() && needs.armv7-hosted.result != 'skipped' && needs.armv7-hosted.outputs.verified != 'true' && ((github.event_name != 'schedule' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)) && (github.event.action != 'closed')) }}
     runs-on: [self-hosted, Linux]
-    timeout-minutes: 50
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:
@@ -198,9 +202,13 @@ jobs:
           if [ "$GITHUB_REF" = refs/heads/Release ] && [ "$GITHUB_EVENT_NAME" = pull_request ]; then
             sed -i -E "s/^(Version: .*)$/\1+r${GITHUB_RUN_NUMBER}/" "$LIK_JOB_DIR/source/control"
           fi
+          python3 "$LIK_JOB_DIR/source/scripts/resources.py"
+          bash "$LIK_JOB_DIR/source/offline/prepare_model.sh"
           make -C "$LIK_JOB_DIR/source" package FINALPACKAGE=1 THEOS_PACKAGE_FORMAT=deb THEOS_PACKAGE_COMPRESSION=gzip
       - name: Verify package
-        run: python3 vendor/Legacy-iOS-Kit/scripts/verify_package.py "$LIK_JOB_DIR"/source/packages/*.deb --package uk.co.ryvor.smartassistant --app SmartAssistant
+        run: |
+          python3 vendor/Legacy-iOS-Kit/scripts/verify_package.py "$LIK_JOB_DIR"/source/packages/*.deb --package uk.co.ryvor.smartassistant --app SmartAssistant
+          python3 scripts/verify_resources.py "$LIK_JOB_DIR"/source/packages/*.deb
       - uses: actions/upload-artifact@v4
         with:
           name: SmartAssistant-iphoneos-arm

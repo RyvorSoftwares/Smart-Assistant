@@ -3,7 +3,7 @@
 Native ARMv7/iOS 9 smart display for a rootful jailbroken iPad 2. Source-links Legacy iOS Kit from a checked-in, pinned upstream source snapshot. No Apple developer membership, no external AI API or cloud fallback.
 
 ## Phase 1.1 — Offline fallback
-See [offline/README.md](offline/README.md) for automatic/standalone/server modes, on-device typed commands, optional PocketSphinx speech and an experimental int8 language runtime. No assistant-trained LLM weights are bundled.
+See [offline/README.md](offline/README.md) for automatic/standalone/server modes, on-device typed commands, optional PocketSphinx speech and an experimental int8 language runtime. Since 0.2, the core bundles a real ~357k-parameter int8 Transformer trained on a small local household Q&A corpus; no server is required for that model. It is not a broad general-purpose LLM. The optional speech engine remains independently installable.
 
 ## What works in this source
 - Native UIKit clock, settings, typed chat, push-to-talk and Home Assistant dashboard.
@@ -45,6 +45,9 @@ Only exact supported commands can change allowlisted devices. Natural-language m
 
 ## Package and CI
 ```sh
+# LIK_JOB_DIR must be an existing isolated temporary directory.
+python3 scripts/resources.py
+bash offline/prepare_model.sh
 make package FINALPACKAGE=1 THEOS_PACKAGE_FORMAT=deb THEOS_PACKAGE_COMPRESSION=gzip
 python3 vendor/Legacy-iOS-Kit/scripts/verify_package.py packages/*.deb --package uk.co.ryvor.smartassistant --app SmartAssistant
 ```

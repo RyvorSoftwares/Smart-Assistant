@@ -232,9 +232,10 @@ static UIColor *Accent(void) { return [UIColor colorWithRed:0.27 green:0.62 blue
 - (NSString *)modeTitle {return [[self mode] isEqual:@"standalone"]?@"Standalone":[[self mode] isEqual:@"server"]?@"Server only":@"Automatic";}
 - (void)modeSettings {
     if(self.busy||self.recorder)return;
-    BOOL enabled=[[self.prefs objectForKey:@"experimentalLLM"] boolValue];
+    id preference=[self.prefs objectForKey:@"experimentalLLM"];
+    BOOL enabled=preference?[preference boolValue]:YES;
     NSUInteger context=[[self.prefs objectForKey:@"localContext"] unsignedIntegerValue]==256?256:128;
-    NSString *message=[NSString stringWithFormat:@"Local speech pack: %@\nExperimental model: %@\nContext: %lu tokens\nEngines run sequentially and exit to release memory.",[SAWorker speechInstalled]?@"installed":@"not installed",[SAWorker modelInstalled]?@"installed":@"not installed",(unsigned long)context];
+    NSString *message=[NSString stringWithFormat:@"Local speech pack: %@\nBundled mini Transformer: %@\nExperimental answers: %@\nBuilt-in model: 128-token context, trained on a small household Q&A dataset. Not general-purpose AI.",[SAWorker speechInstalled]?@"installed":@"not installed",[SAWorker bundledModelInstalled]?@"installed":@"not installed",enabled?@"enabled":@"disabled"];
     UIAlertController *a=[UIAlertController alertControllerWithTitle:@"Processing mode" message:message preferredStyle:UIAlertControllerStyleAlert];
     for(NSString *mode in @[@"automatic",@"standalone",@"server"]){
         [a addAction:[UIAlertAction actionWithTitle:[mode capitalizedString] style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){
@@ -243,7 +244,7 @@ static UIColor *Accent(void) { return [UIColor colorWithRed:0.27 green:0.62 blue
         }]];
     }
     [a addAction:[UIAlertAction actionWithTitle:enabled?@"Disable experimental AI":@"Enable experimental AI" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){[self.prefs setObject:@(!enabled) forKey:@"experimentalLLM"];}]];
-    [a addAction:[UIAlertAction actionWithTitle:context==128?@"Use 256-token context":@"Use 128-token context" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){[self.prefs setObject:@(context==128?256:128) forKey:@"localContext"];}]];
+    if(![SAWorker bundledModelInstalled])[a addAction:[UIAlertAction actionWithTitle:context==128?@"Use 256-token context":@"Use 128-token context" style:UIAlertActionStyleDefault handler:^(UIAlertAction *action){[self.prefs setObject:@(context==128?256:128) forKey:@"localContext"];}]];
     [a addAction:[UIAlertAction actionWithTitle:@"Cancel" style:UIAlertActionStyleCancel handler:nil]];
     [self presentViewController:a animated:YES completion:nil];
 }
@@ -292,17 +293,18 @@ static UIColor *Accent(void) { return [UIColor colorWithRed:0.27 green:0.62 blue
     if([s hasPrefix:@"turn "]||[s hasPrefix:@"status "]||[s containsString:@"home assistant"]){
         self.offlineWorker=nil;[self finish:@"Home Assistant needs a connection. No device action performed."];self.responseLabel.text=@"I cannot control devices offline.";[self playReply:self.responseLabel.text audio:nil];return;
     }
-    if(![[self.prefs objectForKey:@"experimentalLLM"] boolValue]||![SAWorker modelInstalled]){
-        self.offlineWorker=nil;[self finish:@"Standalone command mode"];self.responseLabel.text=@"I can handle local timers, notes, simple maths and the time. General AI needs a server or an installed experimental model.";[self playReply:self.responseLabel.text audio:nil];return;
+    id preference=[self.prefs objectForKey:@"experimentalLLM"];
+    if((preference && ![preference boolValue])||![SAWorker modelInstalled]){
+        self.offlineWorker=nil;[self finish:@"Standalone command mode"];self.responseLabel.text=@"I can handle local timers, notes, simple maths and the time. Enable the mini model in Processing mode for experimental answers, or use the server for general AI.";[self playReply:self.responseLabel.text audio:nil];return;
     }
     NSUInteger context=[[self.prefs objectForKey:@"localContext"] unsignedIntegerValue];
-    self.statusLabel.text=@"Generating with experimental offline AI…";
+    self.statusLabel.text=@"Generating locally with the mini language model…";
     dispatch_async(self.offlineQueue,^{@autoreleasepool{
         NSString *reply=[worker generate:text context:context];
         dispatch_async(dispatch_get_main_queue(),^{
             if(g!=self.generation)return;
             self.offlineWorker=nil;
-            [self finish:reply.length?@"Experimental on-device AI — unverified answer":@"Offline AI unavailable or timed out"];
+            [self finish:reply.length?@"Local mini model — limited training, unverified answer":@"Offline AI unavailable or timed out"];
             self.responseLabel.text=reply.length?reply:@"The local model could not answer. Try a shorter question or a built-in command.";
             [self playReply:self.responseLabel.text audio:nil];
         });

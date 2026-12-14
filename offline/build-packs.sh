@@ -16,7 +16,7 @@ if [ -z "$ldid" ]; then
   ldid="$THEOS/bin/ldid"
 fi
 test -x "$ldid"
-flags=(-target armv7-apple-ios9.0 -isysroot "$sdk" -miphoneos-version-min=9.0 -marm -O2)
+flags=(-target armv7-apple-ios9.0 -isysroot "$sdk" -miphoneos-version-min=9.0 -mlinker-version=274.2 -marm -O2 -fno-optimize-sibling-calls)
 package() {
   local stage="$1" id="$2" title="$3"
   mkdir -p "$stage/DEBIAN"
@@ -42,7 +42,7 @@ mkdir -p "$speech"
 # actual Mach-O objects rather than passing the static archive to ld64.
 mapfile -d '' objects < <(find "$work/sphinx-build/src/CMakeFiles/pocketsphinx.dir" -type f -name '*.obj' -print0 | sort -z)
 test "${#objects[@]}" -gt 50
-"$clang" "${flags[@]}" -v "$work/stt.o" "${objects[@]}" -lm -o "$speech/stt"
+"$clang" "${flags[@]}" -v "$work/stt.o" "${objects[@]}" -lc++ -o "$speech/stt"
 "$ldid" -S "$speech/stt"
 cp -R "$work/sphinx/model/en-us" "$speech/"
 # Grammar search does not need a general language model. Retain only acoustic model and dictionary.
@@ -67,7 +67,7 @@ p.write_text("#include <sys/time.h>\n" + s.replace(old, new))
 PY
 llm="$work/llm/usr/libexec/smartassistant"
 mkdir -p "$llm"
-"$clang" "${flags[@]}" -I"$work/llama" "$root/offline/llm.c" -lm -o "$llm/llm"
+"$clang" "${flags[@]}" -I"$work/llama" "$root/offline/llm.c" -lc++ -o "$llm/llm"
 "$ldid" -S "$llm/llm"
 cp "$work/llama/LICENSE" "$llm/LLAMA2C-LICENSE"
 package "$work/llm" uk.co.ryvor.smartassistant.llm 'Smart Assistant Experimental AI Runtime'
